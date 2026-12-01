@@ -46,12 +46,19 @@ Each step may now ALSO carry:
       parallel lines = a double bond
     - `{"op":"curve","pts":[[x,y],…],"closed":false}` — smooth chalk curve
     - `{"op":"arrow","x1":…,"x2":…,"half":true,"bend":0.3}` — electron arrow
-      (half = one electron pair; same drawing as the arrows viz)
+      (half = one electron pair; same drawing as the arrows viz); rendered in
+      amber (#9a7b1e) on light slides, chalk yellow on dark boards
     - `{"op":"label","x":…,"y":…,"text":"Cl"}` — atom / term written as chalk
       text (plain, not a pill chip)
+    - {"op":"highlight","x":0.3,"y":0.45,"w":0.24,"h":0.16} — translucent yellow
+      box over the key region (the sketch highlighter; x/y = CENTER, w/h =
+      size, board units). Drawn in op order — emit it first to sit behind
+      strokes, last to tint over them like a real marker
     Use for mechanisms, structures, geometry, force diagrams — anything better
     SHOWN than said. The companion validates/caps ops per step (~30) and owns
-    the age-fade + reset-on-lesson-end semantics.
+    the age-fade + reset-on-lesson-end semantics. Light slides keep the marker
+    bold: age-fade 1.0/0.92/0.8 and 3.4px strokes (the dark board keeps
+    1.0/0.85/0.55 and 2.6px chalk).
 
 ## Coordinate grid (alignment anchoring)
 

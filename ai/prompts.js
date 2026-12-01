@@ -27,6 +27,7 @@ export const LESSON_V2_SYSTEM = [
   '  {"op":"curve","pts":[[0.2,0.2],[0.25,0.24],[0.3,0.2]],"closed":false} // smooth chalk curve; closed:true joins it into a loop',
   '  {"op":"arrow","x1":0.45,"y1":0.38,"x2":0.62,"y2":0.44,"half":true,"bend":0.35} // electron arrow (half = one pair)',
   '  {"op":"label","x":0.62,"y":0.4,"text":"Cl"}         // atom or term in chalk text',
+  '  {"op":"highlight","x":0.3,"y":0.45,"w":0.24,"h":0.16} // translucent yellow box over the key region — the sketch highlighter. Use it to spotlight what matters (the bromonium intermediate, the charged carbon, the answer). x/y = center, w/h = size.',
   '  Limits (the board enforces): max 30 ops per step and 12 points per curve (extras dropped), labels cut at 12 chars — keep them tiny (Cl, H+, Cl⁻).',
   '  USE SKETCH whenever showing beats telling: mechanisms, structures, geometry, force diagrams, derivations. Teach like a lecturer: step 1 the skeleton, then reagents, then the electron arrows, then charges and products — one addition per step, narrated in the say field.',
   '',

@@ -486,6 +486,10 @@
       return {
         stroke: '#2f3a33',
         text: '#2f3a33',
+        // electron-flow arrows pop in dark gold — a marker, not faint chalk
+        arrow: '#9a7b1e',
+        // the translucent yellow highlighter band (user: "yellow transparent box")
+        hiBand: 'rgba(255, 232, 154, 0.5)',
         cellFill: 'rgba(47,58,51,0.07)',
         cellStroke: 'rgba(47,58,51,0.55)',
         hiFill: 'rgba(154,123,30,0.22)',
@@ -497,6 +501,8 @@
     return {
       stroke: '#f3f6f2',
       text: '#f3f6f2',
+      arrow: '#ffe89a',
+      hiBand: 'rgba(255, 232, 154, 0.28)',
       cellFill: 'rgba(255,255,255,0.06)',
       cellStroke: 'rgba(255,255,255,0.38)',
       hiFill: 'rgba(255,232,154,0.22)',
@@ -854,6 +860,13 @@
       } else if (kind === 'label') {
         const text = String(src.text == null ? '' : src.text).slice(0, 12).trim();
         if (text) ops.push({ op: 'label', x: clampNum(src.x, 0, 1), y: clampNum(src.y, 0, 1), text: text });
+      } else if (kind === 'highlight') {
+        // translucent yellow band over the key region — the sketch
+        // highlighter (CONTRACT). x/y center, w/h size, board units.
+        const w = clampNum(src.w, 0.04, 1), h = clampNum(src.h, 0.04, 1);
+        if (w > 0 && h > 0) {
+          ops.push({ op: 'highlight', x: clampNum(src.x, 0, 1), y: clampNum(src.y, 0, 1), w: w, h: h });
+        }
       }
       // unknown op kinds are dropped silently
     }
@@ -1013,9 +1026,13 @@
     const v = state.viz;
     const board = sketchBoard();
     const groups = v.sketch;
+    // Age-fade: on the dark board white chalk still reads at 0.55; on white
+    // paper (light slides) 0.55 dark slate washes out to pale gray (user
+    // report: "arrows light gray"). Keep the marker bold: 1.0 / 0.92 / 0.8.
+    const ageAlphas = v.lightSlide === true ? [1, 0.92, 0.8] : [1, 0.85, 0.55];
     for (let g = 0; g < groups.length; g++) {
       const age = groups.length - 1 - g;
-      const groupAlpha = (age === 0 ? 1 : (age === 1 ? 0.85 : 0.55)) * v.alpha;
+      const groupAlpha = ageAlphas[Math.min(age, 2)] * v.alpha;
       const isNew = g === groups.length - 1;
       const ops = groups[g].ops;
       ctx.save();
@@ -1038,8 +1055,28 @@
       ctx.restore();
       return;
     }
-    ctx.strokeStyle = vizPalette().stroke;
-    ctx.lineWidth = 2.6;
+    if (op.op === 'highlight') {
+      // translucent yellow marker band over the key region (user request:
+      // "highlighting things with a yellow transparent box"). x/y is the
+      // CENTER, w/h the size — same center semantics as rings and labels.
+      const at = boardPx(board, op.x, op.y);
+      const w = Math.max(24, op.w * board.w);
+      const h = Math.max(16, op.h * board.h);
+      ctx.save();
+      ctx.globalAlpha = groupAlpha * Math.min(1, t * 1.4); // band sweeps in fast
+      ctx.fillStyle = vizPalette().hiBand;
+      const x = at[0] - w / 2;
+      const y = at[1] - h / 2;
+      const r = Math.min(12, w / 4, h / 4);
+      ctx.beginPath();
+      try { ctx.roundRect(x, y, w, h, r); } catch (_e) { ctx.rect(x, y, w, h); }
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+    const light = state.viz.lightSlide === true;
+    ctx.strokeStyle = op.op === 'arrow' ? vizPalette().arrow : vizPalette().stroke;
+    ctx.lineWidth = light ? 3.4 : 2.6; // marker weight on paper, chalk on board
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     if (op.op === 'arrow') {
@@ -1107,6 +1144,10 @@
           add(geo.a[0], geo.a[1]);
           add(geo.b[0], geo.b[1]);
           add(geo.c[0], geo.c[1]); // the bulge — curves must stay on the board
+        } else if (op.op === 'highlight') {
+          const c = boardPx(board, op.x, op.y);
+          add(c[0] - (op.w * board.w) / 2, c[1] - (op.h * board.h) / 2);
+          add(c[0] + (op.w * board.w) / 2, c[1] + (op.h * board.h) / 2);
         }
       }
     }
