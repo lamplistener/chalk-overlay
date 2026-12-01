@@ -46,6 +46,10 @@ Each step may now ALSO carry:
     - `where:"board"` (default) — VISUALIZATION: the right-docked chalkboard;
       coordinates 0–1 of the BOARD; dark panel + white chalk. Model uses
       this when building what the slide does not show.
+    Space awareness is taught in the prompt: the canvas spans the whole
+    visible page — empty margins (often the left column) are fair game for
+    annotations beside the content; a highlight box must sit ON the thing
+    it spotlights (grid cells that CONTAIN it), never blank space.
     Each step's ops are ADDED; previous strokes persist (slightly faded); a
     where-mode switch resets the board. Stroke kinds:
     - `{"op":"ring","x":0.25,"y":0.45,"r":0.16,"sides":6}` — polygon (6 =
