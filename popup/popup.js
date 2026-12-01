@@ -58,14 +58,37 @@ async function saveSettings() {
   keyState.textContent = apiKey ? '✓ Key saved locally (chrome.storage.local).' : 'Key cleared.';
 }
 
+// One-time grant: endpoints without CORS headers need host permission for the
+// MV3 service worker's fetch. Chrome prompts once (optional_host_permissions —
+// no install-time warning); the grant persists afterwards.
+async function grantOriginPermission(baseUrl) {
+  try {
+    const origin = new URL(baseUrl).origin + '/*';
+    if (await chrome.permissions.contains({ origins: [origin] })) return true;
+    statusEl.textContent = 'One-time permission for ' + new URL(baseUrl).origin + '…';
+    return await chrome.permissions.request({ origins: [origin] });
+  } catch (_e) {
+    return false;
+  }
+}
+
 async function run(type, button) {
   await saveSettings();
   button.disabled = true;
   statusEl.className = '';
   statusEl.textContent = type === 'EXPLAIN_SLIDE' ? 'Analyzing the slide…' : 'Starting demo…';
   try {
-    const reply = await chrome.runtime.sendMessage({ type });
+    let reply = await chrome.runtime.sendMessage({ type });
     if (!reply) throw new Error('No response from the service worker.');
+    // Endpoints without CORS headers need a one-time host-permission grant for
+    // the MV3 service worker to fetch them; retry once right after granting.
+    if (reply.needsOriginPermission && type === 'EXPLAIN_SLIDE') {
+      const granted = await grantOriginPermission(reply.baseUrl);
+      if (granted) {
+        statusEl.textContent = 'Access granted — analyzing the slide…';
+        reply = await chrome.runtime.sendMessage({ type });
+      }
+    }
     if (reply.ok) {
       statusEl.className = 'ok';
       statusEl.textContent = '✓ ' + (reply.stepCount || 0) + ' steps on the page — watch the tab!';

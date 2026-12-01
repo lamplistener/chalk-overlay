@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "description": "AI chalk tutor: screenshots your slide, explains it with chalk-style drawings and voice — right on the page.",
   "permissions": ["activeTab", "scripting", "storage"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
   "background": {
     "service_worker": "background.js",
     "type": "module"

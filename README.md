@@ -108,6 +108,10 @@ The popup has **API base URL** and **Model** fields next to the key — all save
 
 Don't want to paste the key into the popup? Copy `ai/config.local.example.js` to `ai/config.local.js`, fill in your key / base URL / model, reload the extension. That file is **gitignored** — it never gets pushed — and popup settings still override it.
 
+### One-time network permission (endpoints without CORS)
+
+Some OpenAI-compatible endpoints don't send CORS headers, which blocks the MV3 service worker's fetch ("Failed to fetch"). The manifest lists `optional_host_permissions` (no install-time warning), and on the first **Explain This Slide** the popup asks for one-time host access to just that endpoint's origin — click **Allow** once, it persists, and the shortcut works too.
+
 ```js
 await chrome.storage.local.set({ apiKey: '…', baseUrl: 'https://your-relay/v1', model: 'your-vision-model' });
 ```

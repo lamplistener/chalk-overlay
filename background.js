@@ -159,7 +159,24 @@ async function explainLiveSlide() {
     usage = result.usage;
     parsed = parseSteps(result.text);
   } catch (err) {
-    await postToTab(tab.id, { type: 'SHOW_STATUS', text: '⚠ ' + ((err && err.message) || err), tone: 'error' });
+    const message = String((err && err.message) || err);
+    // MV3 service workers can only fetch cross-origin endpoints that send CORS
+    // headers, unless the extension holds host permission for that origin.
+    // The popup can grant it once via chrome.permissions.request (user gesture).
+    if (/Failed to fetch|NetworkError|Load failed/i.test(message)) {
+      await postToTab(tab.id, {
+        type: 'SHOW_STATUS',
+        text: '⚠ Network blocked (CORS) — open the popup and click Explain This Slide once to grant access to ' + baseUrl,
+        tone: 'error'
+      });
+      return {
+        ok: false,
+        error: 'Fetch to ' + baseUrl + ' was blocked (endpoint has no CORS headers). Grant access from the popup once, then retry.',
+        needsOriginPermission: true,
+        baseUrl
+      };
+    }
+    await postToTab(tab.id, { type: 'SHOW_STATUS', text: '⚠ ' + message, tone: 'error' });
     throw err;
   }
   if (!parsed.ok) {
