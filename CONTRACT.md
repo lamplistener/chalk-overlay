@@ -35,6 +35,23 @@ Each step may now ALSO carry:
     — reaction-mechanism arrows on the slide. `half:true` = organic "curly"
     half-arrow (electron pair), `bend` −1..1 = curvature, optional `label` sits
     near the midpoint.
+  - `{"type":"sketch","ops":[...]}` — **free-form lecture drawing on the
+    companion's chalkboard** (the whiteboard). Each step's ops are ADDED to the
+    board; previous strokes persist (slightly faded) so the diagram builds
+    like a lecturer drawing while narrating. Coordinates are 0–1 of the BOARD
+    (not the slide). Stroke kinds:
+    - `{"op":"ring","x":0.25,"y":0.45,"r":0.16,"sides":6}` — polygon (6 =
+      benzene hexagon, 5 = furan/pyrrole…)
+    - `{"op":"line","x1":…,"y1":…,"x2":…,"y2":…}` — bond / plain stroke; two
+      parallel lines = a double bond
+    - `{"op":"curve","pts":[[x,y],…],"closed":false}` — smooth chalk curve
+    - `{"op":"arrow","x1":…,"x2":…,"half":true,"bend":0.3}` — electron arrow
+      (half = one electron pair; same drawing as the arrows viz)
+    - `{"op":"label","x":…,"y":…,"text":"Cl"}` — atom / term written as chalk
+      text (plain, not a pill chip)
+    Use for mechanisms, structures, geometry, force diagrams — anything better
+    SHOWN than said. The companion validates/caps ops per step (~30) and owns
+    the age-fade + reset-on-lesson-end semantics.
 
 ## Coordinate grid (alignment anchoring)
 
