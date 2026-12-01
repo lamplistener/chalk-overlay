@@ -22,6 +22,7 @@ const SYSTEM_PROMPT = [
 ].join('\n');
 
 const USER_PROMPT = 'Explain this slide as a ChalkOverlay lesson. JSON only.';
+export { USER_PROMPT };
 
 // Per-user token budget: an advisory, client-side guard (real enforcement
 // belongs in the provider's dashboard). 100M tokens by default.

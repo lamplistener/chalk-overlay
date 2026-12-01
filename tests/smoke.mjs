@@ -309,6 +309,27 @@ ok('status sequence "Reading" -> "thinking"', statuses.length === 2
   && /Reading/.test(statuses[0]) && /thinking/i.test(statuses[1]), statuses.join(' | '));
 ok('RENDER_STEPS source=live', sentToTab.some(([, m]) => m.type === 'RENDER_STEPS' && m.source === 'live'));
 
+// Page context: GET_PAGE_TEXT reply from the tab rides into the LLM user prompt.
+sentToTab.length = 0;
+store.tokensUsed = 0;
+const pageTextReply = { ok: true, text: 'Full article context: alkene halogenation proceeds through a bromonium ion intermediate.' };
+const origTabsSend = globalThis.chrome.tabs.sendMessage;
+globalThis.chrome.tabs.sendMessage = async (tabId, msg) => {
+  if (msg && msg.type === 'GET_PAGE_TEXT') return pageTextReply;
+  sentToTab.push([tabId, msg]);
+  return undefined;
+};
+reply = await call({ type: 'EXPLAIN_SLIDE' });
+globalThis.chrome.tabs.sendMessage = origTabsSend;
+const userTextWithCtx = reply.ok && fetched
+  && fetched.body.messages[1].content.find((p) => p.type === 'text');
+ok('page text rides into the LLM user prompt', reply.ok === true
+  && !!userTextWithCtx
+  && /FULL PAGE TEXT/.test(userTextWithCtx.text)
+  && userTextWithCtx.text.includes('bromonium ion intermediate')
+  && /Explain this slide as a ChalkOverlay lesson/.test(userTextWithCtx.text),
+  JSON.stringify((userTextWithCtx || {}).text || '').slice(0, 200));
+
 // LLM failure surfaces as an error pill on the tab (not just a popup error).
 sentToTab.length = 0;
 fetchImpl = async () => ({ ok: false, status: 401, text: async () => 'unauthorized' });

@@ -757,12 +757,23 @@
     emit('lessonEnd'); // companion bus (v2)
   }
 
-  chrome.runtime.onMessage.addListener((message) => {
+  // Full-page text for LLM context: the viewport screenshot alone misses
+  // everything above/below the fold. Capped at ~6000 chars of innerText.
+  function sendPageText(sendResponse) {
+    let text = '';
+    try {
+      text = String(document.body ? document.body.innerText : '').replace(/\s+\n/g, '\n').trim();
+    } catch (_e) { /* never block the pipeline */ }
+    sendResponse({ ok: true, text: text.slice(0, 6000) });
+  }
+
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (!message || typeof message.type !== 'string') return;
     switch (message.type) {
       case 'SHOW_STATUS': showStatus(message); break;
       case 'RENDER_STEPS': startLesson(message.lesson, message.source, message.lightSlide); break;
       case 'HIDE_OVERLAY': closeOverlay(); break;
+      case 'GET_PAGE_TEXT': sendPageText(sendResponse); return true;
     }
   });
 })();

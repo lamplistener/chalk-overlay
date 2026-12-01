@@ -795,11 +795,11 @@
       const at = boardPx(board, op.x, op.y);
       ctx.save();
       ctx.globalAlpha = groupAlpha * t; // chalk writes in as its slice plays
-      chalkText(ctx, op.text, at[0], at[1], 22);
+      chalkText(ctx, op.text, at[0], at[1], 22, vizPalette().text);
       ctx.restore();
       return;
     }
-    ctx.strokeStyle = '#f3f6f2';
+    ctx.strokeStyle = vizPalette().stroke;
     ctx.lineWidth = 2.6;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -956,7 +956,7 @@
     ctx.globalAlpha = alpha;
     ctx.lineWidth = 2.6;
     ctx.lineCap = 'round';
-    ctx.strokeStyle = '#f3f6f2';
+    ctx.strokeStyle = vizPalette().stroke;
     for (const op of ops) {
       const ax = op.x1 * w, ay = op.y1 * h;
       const bx = op.x2 * w, by = op.y2 * h;
@@ -1097,6 +1097,10 @@
       if (state.host) state.host.classList.add('settled');
       hideBubble();
       fadeOutViz();
+      // Lesson done -> the teacher walks back to his idle corner (bottom
+      // right) so he stops standing over the content he was teaching (user
+      // request: auto-return after finishing).
+      walkTo(0.955, 0.9);
     } catch (_e) { /* never break the lesson renderer */ }
   }
 

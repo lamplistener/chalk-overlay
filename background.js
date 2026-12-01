@@ -10,7 +10,7 @@
 // Architecture rule: the service worker never touches the DOM; content.js never
 // calls the LLM. They only talk through the wire messages in README.md.
 
-import { callVisionLLM, parseSteps, TOKEN_BUDGET_LIMIT, DEFAULT_BASE_URL, DEFAULT_MODEL, synthesizeSpeech, DEFAULT_TTS_MODEL, DEFAULT_TTS_VOICE } from './ai/api.js';
+import { callVisionLLM, parseSteps, TOKEN_BUDGET_LIMIT, DEFAULT_BASE_URL, DEFAULT_MODEL, synthesizeSpeech, DEFAULT_TTS_MODEL, DEFAULT_TTS_VOICE, USER_PROMPT } from './ai/api.js';
 import { DEMO_STEPS } from './ai/demo-lesson.js';
 import { chatShort, clarifyRegion } from './ai/chat.js';
 import { LESSON_V2_SYSTEM } from './ai/prompts.js';
@@ -94,6 +94,24 @@ async function postToTab(tabId, message) {
   return false;
 }
 
+// Page context for the LLM: the viewport screenshot misses content above/
+// below the fold. Fetches document.body.innerText from the tab (content.js
+// GET_PAGE_TEXT), capped at 6000 chars.
+async function getPageText(tabId) {
+  try {
+    const reply = await chrome.tabs.sendMessage(tabId, { type: 'GET_PAGE_TEXT' });
+    if (reply && reply.ok && typeof reply.text === 'string' && reply.text.trim()) {
+      return reply.text;
+    }
+  } catch (_e) { /* not injected / busy: the screenshot still works alone */ }
+  return '';
+}
+
+function contextPromptSuffix(pageText) {
+  if (!pageText) return '';
+  return '\n\nFULL PAGE TEXT (context — the screenshot shows only the visible part):\n' + pageText;
+}
+
 /* ---------- the two pipelines ---------- */
 
 async function runDemo() {
@@ -170,8 +188,9 @@ async function explainLiveSlide() {
 
   let parsed;
   let usage = { promptTokens: 0, completionTokens: 0 };
+  const pageText = await getPageText(tab.id);
   try {
-    const result = await callVisionLLM({ apiKey, baseUrl, model, imageBase64, systemPrompt: LESSON_V2_SYSTEM });
+    const result = await callVisionLLM({ apiKey, baseUrl, model, imageBase64, systemPrompt: LESSON_V2_SYSTEM, userPrompt: pageText ? (USER_PROMPT + contextPromptSuffix(pageText)) : undefined });
     usage = result.usage;
     parsed = parseSteps(result.text);
   } catch (err) {
@@ -301,9 +320,15 @@ async function handleClarify(message) {
     // Clarify = a mini v2 LESSON focused on the highlighted region (not a
     // text blip): full-viewport image so draw/moveTo coordinates line up
     // with the overlay, plus a prompt hint marking the highlighted rect.
+    let clarifyTabId = null;
+    try {
+      const [at] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      clarifyTabId = at && at.id;
+    } catch (_e) { /* context fetch is best-effort */ }
     const result = await callVisionLLM({
       apiKey: cfg.apiKey, baseUrl: cfg.baseUrl, model: cfg.model,
-      imageBase64, systemPrompt: LESSON_V2_SYSTEM, userPrompt: clarifyUserPrompt(message)
+      imageBase64, systemPrompt: LESSON_V2_SYSTEM,
+      userPrompt: (clarifyUserPrompt(message) || '') + contextPromptSuffix(await getPageText(clarifyTabId))
     });
     const parsed = parseSteps(result.text);
     if (!parsed.ok) return { ok: false, error: parsed.error || 'Could not parse the tutor lesson.' };
