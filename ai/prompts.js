@@ -1,4 +1,4 @@
-// ChalkOverlay — prompt templates (@prompt owns this file).
+// ChalkOverlay — prompt templates (@ai-vision-prompt-engineer owns this file).
 // Consumed by ai/chat.js and the lesson pipeline. Keep the JSON schemas
 // EXACTLY as in CONTRACT.md / README.md.
 //

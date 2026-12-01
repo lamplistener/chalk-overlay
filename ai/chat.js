@@ -1,4 +1,4 @@
-// ChalkOverlay — companion LLM calls (@backend owns this file).
+// ChalkOverlay — companion LLM calls (@chrome-mv3-messaging-engineer owns this file).
 // Native ES module imported by the MV3 service worker. You may import from
 // './api.js' (callVisionLLM takes an optional `systemPrompt`) and
 // './prompts.js'. Do NOT touch other files — see CONTRACT.md.

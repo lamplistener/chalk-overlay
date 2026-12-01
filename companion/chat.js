@@ -1,4 +1,4 @@
-// ChalkOverlay chat sidebar (@ui-bot owns this file).
+// ChalkOverlay chat sidebar (@canvas-overlay-tts-engineer owns this file).
 // Classic script, injected after content.js. Full spec: CONTRACT.md.
 // TODO(@ui-bot): replace this skeleton.
 (() => {

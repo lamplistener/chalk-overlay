@@ -11,9 +11,10 @@ needs a build step, the change is wrong.
 | Owner | Files |
 |---|---|
 | tech-lead | manifest.json, background.js, content.js, ai/api.js, overlay.css, README.md, CONTRACT.md |
-| @ui-bot | companion/companion.js, companion/chat.js, companion/companion.css, companion/teacher.png |
-| @prompt | ai/prompts.js |
-| @backend | ai/chat.js |
+| @canvas-overlay-tts-engineer | companion/companion.js, companion/chat.js, companion/companion.css, companion/teacher.png |
+| @ai-vision-prompt-engineer | ai/prompts.js |
+| @chrome-mv3-messaging-engineer | ai/chat.js |
+| @qa-judge-test-auditor | tests/ (everything under it) |
 
 Rules: edit ONLY your files. Do NOT run git — leave changes in the working tree;
 the tech lead integrates and commits. Verify with `node --check <file>`.

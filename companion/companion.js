@@ -1,4 +1,4 @@
-// ChalkOverlay companion — the floating teacher (@ui-bot owns this file).
+// ChalkOverlay companion — the floating teacher (@canvas-overlay-tts-engineer owns this file).
 // Classic script, injected AFTER content.js, so window.ChalkOverlay exists.
 // Full spec: CONTRACT.md. TODO(@ui-bot): replace this skeleton.
 (() => {

@@ -1,4 +1,4 @@
-/* ChalkOverlay companion styles (@ui-bot owns this file).
+/* ChalkOverlay companion styles (@canvas-overlay-tts-engineer owns this file).
    Loaded INTO the companion's Shadow DOM (fetched via chrome.runtime.getURL —
    it is a web_accessible_resource), so host-site CSS can never touch these
    rules. The host element should be styled inline by companion.js. */
