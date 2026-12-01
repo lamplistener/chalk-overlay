@@ -31,7 +31,7 @@ export const TOKEN_BUDGET_LIMIT = 100_000_000;
  * Calls an OpenAI-compatible /chat/completions endpoint with the screenshot.
  * Returns the raw assistant text — parse it with parseSteps().
  */
-export async function callVisionLLM({ apiKey, baseUrl, model, imageBase64, systemPrompt }) {
+export async function callVisionLLM({ apiKey, baseUrl, model, imageBase64, systemPrompt, userPrompt }) {
   const url = String(baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '') + '/chat/completions';
   const response = await fetch(url, {
     method: 'POST',
@@ -48,7 +48,7 @@ export async function callVisionLLM({ apiKey, baseUrl, model, imageBase64, syste
         {
           role: 'user',
           content: [
-            { type: 'text', text: USER_PROMPT },
+            { type: 'text', text: userPrompt || USER_PROMPT },
             { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + imageBase64 } }
           ]
         }
@@ -79,6 +79,48 @@ export async function callVisionLLM({ apiKey, baseUrl, model, imageBase64, syste
         : Math.ceil(content.length / 4)
     }
   };
+}
+
+/* ---------- runtime TTS (live lessons) ----------
+ * Demo Mode ships pre-rendered clips; live lessons speak each step's `say`
+ * through the provider's OpenAI-compatible /audio/speech endpoint so the
+ * same configured voice is used everywhere. Returns base64 audio for the
+ * service worker to hand to content.js (the page itself cannot fetch
+ * cross-origin).
+ */
+export const DEFAULT_TTS_MODEL = 'ilmu-tts-v2.1';
+export const DEFAULT_TTS_VOICE = 'voice_1';
+
+export async function synthesizeSpeech({ apiKey, baseUrl, model, voice, text }) {
+  const url = String(baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '') + '/audio/speech';
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer ' + apiKey
+    },
+    body: JSON.stringify({
+      model: model || DEFAULT_TTS_MODEL,
+      voice: voice || DEFAULT_TTS_VOICE,
+      input: String(text || ''),
+      response_format: 'mp3'
+    })
+  });
+  if (!response.ok) {
+    const detail = (await response.text()).slice(0, 300);
+    throw new Error('TTS endpoint returned HTTP ' + response.status + ': ' + detail);
+  }
+  const mime = String(response.headers.get('Content-Type') || 'audio/mpeg');
+  if (!/audio|octet-stream/i.test(mime)) {
+    throw new Error('TTS endpoint returned ' + mime + ' instead of audio.');
+  }
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  // Chunked base64 — btoa chokes on very large strings.
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 8192) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+  }
+  return { audioBase64: btoa(binary), mimeType: /audio/i.test(mime) ? mime : 'audio/mpeg' };
 }
 
 const KNOWN_TYPES = new Set(['circle', 'rect', 'arrow', 'line', 'underline', 'text']);

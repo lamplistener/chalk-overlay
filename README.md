@@ -6,6 +6,9 @@
 - **Manifest V3, minimal permissions** — `activeTab`, `scripting`, `storage` only: judges get **zero scary install warnings**. Triggering the toolbar icon or the shortcut grants temporary `activeTab` for `captureVisibleTab` + content-script injection.
 - **Alt+Shift+E** — explains the current slide without even opening the popup.
 - **1-click Demo Mode** — top button in the popup, no API key, so the whole renderer can be seen immediately.
+- **Runtime TTS voice** — live lessons speak every step through the provider's `/audio/speech` endpoint (default `ilmu-tts-v2.1` / `voice_1`; override via `ttsModel`/`ttsVoice` in the popup storage or `ai/config.local.js`), with the browser voice as automatic fallback. Demo Mode uses the bundled pre-rendered clips — keyless and offline.
+- **Double-click the teacher → snip a region → it teaches THAT region**: the highlighted rect gets a chalk frame, the prompt is region-focused, and the teacher walks over and gives a mini-lesson with the same voice + visuals.
+- **Viz chalkboard panel** — the array/mechanism diagram draws on a dark rounded chalkboard panel (with shadow + border), so chalk strokes stay readable on light/white slides.
 
 ## Install (60 seconds)
 

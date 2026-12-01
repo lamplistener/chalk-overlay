@@ -35,8 +35,9 @@ Sections:
    branch, token budget, config precedence (popup > `ai/config.local.js`),
    companion scripts injected in order, error pills on the tab.
 2a. **companion wire messages** — no-key friendly errors; happy paths with a
-   stubbed OpenAI-compatible endpoint (SHORT_CHAT_SYSTEM persona, short
-   max_tokens, cropped clarify image via polyfilled OffscreenCanvas).
+stubbed OpenAI-compatible endpoint (SHORT_CHAT_SYSTEM persona, short
+max_tokens, region-prompted clarify mini-lesson via LESSON_V2_SYSTEM with the
+chalk region frame injected into step 1).
 3. **content.js renderer** — Shadow-DOM structure, pill controls, clear /
    rebuild, the `window.ChalkOverlay` bus (step events carrying v2 fields,
    `chat.send` + history, `clarify.submit` + `clarifyResult`, status /

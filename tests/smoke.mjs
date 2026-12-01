@@ -355,18 +355,24 @@ globalThis.OffscreenCanvas = class {
 };
 fetchImpl = async (url, init) => {
   clarifyFetched = { url: String(url), body: JSON.parse(init.body), auth: init.headers.Authorization };
-  return { ok: true, text: async () => '', json: async () => ({ choices: [{ message: { content: 'It marks the middle index.' } }] }) };
+  return { ok: true, text: async () => '', json: async () => ({ choices: [{ message: { content: '```json\n{"title":"Mid index","steps":[{"id":1,"say":"This marks the middle index.","draw":[{"type":"circle","x":0.5,"y":0.5,"r":0.1}]},{"id":2,"say":"Compare it with the target.","draw":[{"type":"arrow","x":0.3,"y":0.6,"x2":0.5,"y2":0.5}]}]}\n```' } }] }) };
 };
-reply = await call({ type: 'CLARIFY_START', rect: { x: 10, y: 20, w: 100, h: 80 }, dpr: 2 });
+reply = await call({ type: 'CLARIFY_START', rect: { x: 10, y: 20, w: 100, h: 80 }, dpr: 2, vw: 1000, vh: 800 });
 if (reply && reply.ok === true) {
-  ok('CLARIFY_START happy path -> {ok, text}', reply.text === 'It marks the middle index.', JSON.stringify(reply));
-  const { CLARIFY_SYSTEM } = await import(repo('ai/prompts.js'));
-  ok('CLARIFY asks the vision model with CLARIFY_SYSTEM',
-    !!clarifyFetched && clarifyFetched.body.messages[0].content === CLARIFY_SYSTEM
-    && JSON.stringify(clarifyFetched.body).includes('data:image/jpeg;base64,'),
+  ok('CLARIFY_START happy path -> {ok, text, stepCount}', reply.text === 'Mid index' && reply.stepCount === 2, JSON.stringify(reply));
+  const { LESSON_V2_SYSTEM } = await import(repo('ai/prompts.js'));
+  ok('CLARIFY asks for a region-focused mini-lesson (LESSON_V2_SYSTEM + highlighted-region prompt)',
+    !!clarifyFetched && clarifyFetched.body.messages[0].content === LESSON_V2_SYSTEM
+      && JSON.stringify(clarifyFetched.body).indexOf('highlighted') !== -1
+      && JSON.stringify(clarifyFetched.body).indexOf('data:image/jpeg;base64,') !== -1,
     JSON.stringify(clarifyFetched && clarifyFetched.body.messages[0]).slice(0, 200));
-  ok('CLARIFY crops the captured bitmap (drawImage with scaled rect)',
-    Array.isArray(drewImage) && drewImage.length >= 5, JSON.stringify(drewImage));
+  const rendereds = sentToTab.filter((pair) => pair[1] && pair[1].type === 'RENDER_STEPS');
+  const rendered = rendereds.length ? rendereds[rendereds.length - 1][1] : null;
+  const step1 = rendered && rendered.lesson && rendered.lesson.steps && rendered.lesson.steps[0];
+  ok('CLARIFY renders the mini-lesson with the chalk region frame on step 1',
+    !!step1 && Array.isArray(step1.draw) && step1.draw[0] && step1.draw[0].type === 'rect'
+      && step1.draw[0].color === '#ffe89a' && !!step1.moveTo,
+    JSON.stringify(step1 && step1.draw && step1.draw[0]));
 } else if (/not implemented/i.test((reply && reply.error) || '')) {
   skip('CLARIFY_START happy path — ai/chat.js is still the @backend stub');
 } else {

@@ -10,7 +10,7 @@
 // Architecture rule: the service worker never touches the DOM; content.js never
 // calls the LLM. They only talk through the wire messages in README.md.
 
-import { callVisionLLM, parseSteps, TOKEN_BUDGET_LIMIT, DEFAULT_BASE_URL, DEFAULT_MODEL } from './ai/api.js';
+import { callVisionLLM, parseSteps, TOKEN_BUDGET_LIMIT, DEFAULT_BASE_URL, DEFAULT_MODEL, synthesizeSpeech, DEFAULT_TTS_MODEL, DEFAULT_TTS_VOICE } from './ai/api.js';
 import { DEMO_STEPS } from './ai/demo-lesson.js';
 import { chatShort, clarifyRegion } from './ai/chat.js';
 import { LESSON_V2_SYSTEM } from './ai/prompts.js';
@@ -28,7 +28,7 @@ function parseLocalConfig(text) {
     const m = new RegExp("export\\s+const\\s+" + name + "\\s*=\\s*['\"]([^'\"]*)['\"]").exec(text || '');
     return m ? m[1].trim() : '';
   };
-  return { apiKey: grab('apiKey'), baseUrl: grab('baseUrl'), model: grab('model') };
+  return { apiKey: grab('apiKey'), baseUrl: grab('baseUrl'), model: grab('model'), ttsModel: grab('ttsModel'), ttsVoice: grab('ttsVoice') };
 }
 
 let localConfigPromise = null;
@@ -37,7 +37,7 @@ function loadLocalConfig() {
     localConfigPromise = fetch(chrome.runtime.getURL('ai/config.local.js'))
       .then((response) => (response && response.ok ? response.text() : ''))
       .then((text) => parseLocalConfig(text))
-      .catch(() => ({ apiKey: '', baseUrl: '', model: '' }));
+      .catch(() => ({ apiKey: '', baseUrl: '', model: '', ttsModel: '', ttsVoice: '' }));
   }
   return localConfigPromise;
 }
@@ -219,6 +219,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         case 'CLARIFY_START':
           sendResponse(await handleClarify(message));
           break;
+        case 'TTS_SYNTH':
+          sendResponse(await handleTts(message));
+          break;
         default:
           sendResponse({ ok: false, error: 'background.js: unknown message type ' + JSON.stringify(message && message.type) });
       }
@@ -243,12 +246,14 @@ chrome.commands.onCommand.addListener((command) => {
 
 // Same precedence as explainLiveSlide: popup storage > gitignored local file.
 async function currentLLMConfig() {
-  const stored = await chrome.storage.local.get(['apiKey', 'baseUrl', 'model']);
+  const stored = await chrome.storage.local.get(['apiKey', 'baseUrl', 'model', 'ttsModel', 'ttsVoice']);
   const local = await loadLocalConfig();
   return {
     apiKey: stored.apiKey || local.apiKey || '',
     baseUrl: stored.baseUrl || local.baseUrl || '',
-    model: stored.model || local.model || ''
+    model: stored.model || local.model || '',
+    ttsModel: stored.ttsModel || local.ttsModel || DEFAULT_TTS_MODEL,
+    ttsVoice: stored.ttsVoice || local.ttsVoice || DEFAULT_TTS_VOICE
   };
 }
 
@@ -271,16 +276,95 @@ async function handleClarify(message) {
     // firing the command on this tab) or a host permission.
     const dataUrl = await chrome.tabs.captureVisibleTab(null, { format: 'jpeg', quality: 80 });
     const imageBase64 = String(dataUrl).split(',')[1];
-    const result = await clarifyRegion({
+
+    // Clarify = a mini v2 LESSON focused on the highlighted region (not a
+    // text blip): full-viewport image so draw/moveTo coordinates line up
+    // with the overlay, plus a prompt hint marking the highlighted rect.
+    const result = await callVisionLLM({
       apiKey: cfg.apiKey, baseUrl: cfg.baseUrl, model: cfg.model,
-      imageBase64, rect: message.rect, dpr: message.dpr
+      imageBase64, systemPrompt: LESSON_V2_SYSTEM, userPrompt: clarifyUserPrompt(message)
     });
-    return { ok: true, text: result.text };
+    const parsed = parseSteps(result.text);
+    if (!parsed.ok) return { ok: false, error: parsed.error || 'Could not parse the tutor lesson.' };
+
+    // Chalk-frame the highlighted region on step 1 and make sure the teacher
+    // walks to it.
+    const region = normalizedRegion(message);
+    if (region && parsed.lesson.steps[0]) {
+      const step1 = parsed.lesson.steps[0];
+      step1.draw = [{
+        type: 'rect', x: region.x, y: region.y,
+        x2: region.x + region.w, y2: region.y + region.h,
+        color: '#ffe89a', w: 1.4
+      }].concat(step1.draw || []);
+      if (!step1.moveTo) {
+        step1.moveTo = {
+          x: Math.min(0.95, Math.max(0.05, region.x + region.w / 2)),
+          y: Math.min(0.95, region.y + region.h + 0.06)
+        };
+      }
+    }
+
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (tab && tab.id) {
+      await injectOverlay(tab.id);
+      await postToTab(tab.id, { type: 'HIDE_OVERLAY' });
+      await postToTab(tab.id, { type: 'RENDER_STEPS', lesson: parsed.lesson, source: 'live' });
+    }
+
+    const { tokensUsed = 0 } = await chrome.storage.local.get('tokensUsed');
+    await chrome.storage.local.set({
+      tokensUsed: Number(tokensUsed) + result.usage.promptTokens + result.usage.completionTokens
+    });
+    return { ok: true, text: parsed.lesson.title || 'Highlighted region', stepCount: parsed.lesson.steps.length };
   } catch (err) {
     const message_ = String((err && err.message) || err);
     if (/activeTab|all_urls/i.test(message_)) {
       return { ok: false, error: 'Capture needs one toolbar-icon click on this tab first, then double-click me again.' };
     }
     return { ok: false, error: message_ };
+  }
+}
+
+// The highlighted rect arrives in viewport CSS px (content.js clarify.submit
+// also ships vw/vh); normalize to the 0-1 viewport space the overlay draws in.
+function normalizedRegion(message) {
+  const rect = message && message.rect;
+  const vw = Number(message && message.vw) || 0;
+  const vh = Number(message && message.vh) || 0;
+  if (!rect || !vw || !vh) return null;
+  const x = Math.min(Math.max(Number(rect.x) / vw, 0), 1);
+  const y = Math.min(Math.max(Number(rect.y) / vh, 0), 1);
+  const w = Math.min(Math.max(Number(rect.w) / vw, 0), 1 - x);
+  const h = Math.min(Math.max(Number(rect.h) / vh, 0), 1 - y);
+  if (!(w > 0.02) || !(h > 0.02)) return null;
+  return { x, y, w, h };
+}
+
+function clarifyUserPrompt(message) {
+  const r = normalizedRegion(message);
+  if (!r) return undefined;
+  const p = (v) => Math.round(v * 100);
+  return 'The user highlighted one region of this slide to focus on: x from ' + p(r.x) +
+    '% to ' + p(r.x + r.w) + '%, y from ' + p(r.y) + '% to ' + p(r.y + r.h) +
+    '% of the viewport. Teach ONLY the content inside that highlighted region, in 2-4 steps. ' +
+    'Keep the usual JSON output shape; use viewport coordinates (0-1) for draw ops and moveTo as normal, pointed at content inside the region.';
+}
+
+/* Live lessons speak through the configured TTS voice (content.js cannot
+ * fetch cross-origin, so the SW synthesizes and returns base64 audio). */
+async function handleTts(message) {
+  const cfg = await currentLLMConfig();
+  if (!cfg.apiKey) return { ok: false, error: 'No API key — TTS unavailable.' };
+  const text = String((message && message.text) || '').slice(0, 2000);
+  if (!text.trim()) return { ok: false, error: 'Nothing to speak.' };
+  try {
+    const result = await synthesizeSpeech({
+      apiKey: cfg.apiKey, baseUrl: cfg.baseUrl,
+      model: cfg.ttsModel, voice: cfg.ttsVoice, text
+    });
+    return { ok: true, audioBase64: result.audioBase64, mimeType: result.mimeType };
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err) };
   }
 }

@@ -50,7 +50,13 @@
     },
     clarify: {
       submit(rect) {
-        chrome.runtime.sendMessage({ type: 'CLARIFY_START', rect: rect, dpr: window.devicePixelRatio || 1 })
+        chrome.runtime.sendMessage({
+          type: 'CLARIFY_START',
+          rect: rect,
+          dpr: window.devicePixelRatio || 1,
+          vw: window.innerWidth || 0,
+          vh: window.innerHeight || 0
+        })
           .then((reply) => {
             emit('clarifyResult', reply && reply.ok
               ? { answer: reply.text }
@@ -409,6 +415,34 @@
     };
     state.audioActive = !!clip;
     if (clip) speakViaClip(clip, step, done);
+    else if (state.source !== 'demo' && step && step.say) {
+      // Live lessons: speak each step with the configured TTS voice. The page
+      // can't fetch cross-origin, so the service worker synthesizes it
+      // (TTS_SYNTH) and we play the returned audio through the same clip path
+      // (pause / resume / clear keep working). Any failure -> browser voice.
+      const stepIndex = state.i;
+      let settled = false;
+      const fallback = () => {
+        if (settled || state.speechDone || state.i !== stepIndex) return;
+        settled = true;
+        speakViaBrowser(step, done);
+      };
+      Promise.race([
+        chrome.runtime.sendMessage({ type: 'TTS_SYNTH', text: step.say }),
+        new Promise((resolve) => setTimeout(() => resolve(null), 15000))
+      ])
+        .then((reply) => {
+          if (settled || state.speechDone || state.i !== stepIndex) return;
+          if (reply && reply.ok && reply.audioBase64) {
+            settled = true;
+            state.audioActive = true;
+            speakViaClip('data:' + (reply.mimeType || 'audio/mpeg') + ';base64,' + reply.audioBase64, step, done);
+          } else {
+            fallback();
+          }
+        })
+        .catch(fallback);
+    }
     else speakViaBrowser(step, done);
   }
 

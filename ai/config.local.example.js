@@ -9,3 +9,5 @@
 export const apiKey = '';
 export const baseUrl = ''; // e.g. 'https://your-provider.example/v1'
 export const model = '';   // e.g. 'your-vision-model'
+export const ttsModel = ''; // e.g. 'ilmu-tts-v2.1' — voice for LIVE lesson speech (defaults apply if empty)
+export const ttsVoice = ''; // e.g. 'voice_1'

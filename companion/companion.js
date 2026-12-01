@@ -377,8 +377,65 @@
     ctx.clearRect(0, 0, state.vizW, state.vizH);
     const v = state.viz;
     if (!v.kind) return;
+    // Chalkboard panel behind the diagram so chalk strokes stay readable on
+    // light/white slides (covers only the drawn content + padding).
+    const panel = vizPanelRect(v);
+    if (panel) drawBoardPanel(ctx, panel);
     if (v.kind === 'array') drawArrayScene(ctx);
     else drawArrowsScene(ctx);
+  }
+
+  // Bounds of everything the viz will draw, in canvas px.
+  function vizPanelRect(v) {
+    const pad = 26;
+    if (v.kind === 'array') {
+      const rows = [v.items].concat(v.ghosts || []);
+      let xMin = Infinity, xMax = -Infinity, y = 0, cell = 0;
+      for (const row of rows) {
+        if (!row || !row.length) continue;
+        const geo = arrayGeo(row);
+        xMin = Math.min(xMin, geo.x0);
+        xMax = Math.max(xMax, geo.x0 + row.length * geo.cell + (row.length - 1) * geo.gap);
+        y = geo.y;
+        cell = Math.max(cell, geo.cell);
+      }
+      if (!isFinite(xMin)) return null;
+      const bottom = y + cell + (v.note ? 42 : 14);
+      return { x: xMin - pad, y: y - pad, w: xMax - xMin + pad * 2, h: bottom - y + pad };
+    }
+    if (v.kind === 'arrows') {
+      const ops = (v.arrows || []).concat.apply([], v.arrowGhosts || []);
+      if (!ops.length) return null;
+      let xMin = 1, yMin = 1, xMax = 0, yMax = 0;
+      for (let i = 0; i < ops.length; i++) {
+        xMin = Math.min(xMin, ops[i].x1, ops[i].x2);
+        yMin = Math.min(yMin, ops[i].y1, ops[i].y2);
+        xMax = Math.max(xMax, ops[i].x1, ops[i].x2);
+        yMax = Math.max(yMax, ops[i].y1, ops[i].y2);
+      }
+      return {
+        x: xMin * state.vizW - pad,
+        y: yMin * state.vizH - pad,
+        w: (xMax - xMin) * state.vizW + pad * 2,
+        h: (yMax - yMin) * state.vizH + pad * 2
+      };
+    }
+    return null;
+  }
+
+  function drawBoardPanel(ctx, r) {
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.35)';
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 6;
+    chalkRoundRect(ctx, r.x, r.y, r.w, r.h, 16);
+    ctx.fillStyle = 'rgba(13,21,17,0.88)'; // chalkboard
+    ctx.fill();
+    ctx.restore();
+    chalkRoundRect(ctx, r.x + 1, r.y + 1, r.w - 2, r.h - 2, 15);
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
   }
 
   function arrayGeo(items) {
