@@ -35,11 +35,19 @@ Each step may now ALSO carry:
     — reaction-mechanism arrows on the slide. `half:true` = organic "curly"
     half-arrow (electron pair), `bend` −1..1 = curvature, optional `label` sits
     near the midpoint.
-  - `{"type":"sketch","ops":[...]}` — **free-form lecture drawing on the
-    companion's chalkboard** (the whiteboard). Each step's ops are ADDED to the
-    board; previous strokes persist (slightly faded) so the diagram builds
-    like a lecturer drawing while narrating. Coordinates are 0–1 of the BOARD
-    (not the slide). Stroke kinds:
+  - `{"type":"sketch","where":"slide"|"board","ops":[...]}` — **free-form
+    lecture drawing, TWO MODES**:
+    - `where:"slide"` — ANNOTATION: strokes draw ON the page's actual
+      diagrams (their ring, their arrow). Coordinates are 0–1 of the SLIDE
+      (viewport), aligned with the burned grid — `{"grid":"E4"}` refs are
+      resolved on any coordinate field (numeric decimals win). Marker palette
+      by lightSlide, no panel. A highlight op walks the teacher into the box.
+      Model uses this when the slide already shows the thing being explained.
+    - `where:"board"` (default) — VISUALIZATION: the right-docked chalkboard;
+      coordinates 0–1 of the BOARD; dark panel + white chalk. Model uses
+      this when building what the slide does not show.
+    Each step's ops are ADDED; previous strokes persist (slightly faded); a
+    where-mode switch resets the board. Stroke kinds:
     - `{"op":"ring","x":0.25,"y":0.45,"r":0.16,"sides":6}` — polygon (6 =
       benzene hexagon, 5 = furan/pyrrole…)
     - `{"op":"line","x1":…,"y1":…,"x2":…,"y2":…}` — bond / plain stroke; two

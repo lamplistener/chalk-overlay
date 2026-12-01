@@ -199,6 +199,17 @@ function validateLesson(json) {
     if (moveTo) out.moveTo = moveTo;
     if (step && step.viz && typeof step.viz === 'object' && typeof step.viz.type === 'string') {
       out.viz = step.viz; // the companion renderer validates per viz type
+      // Sketch ops share the burned grid: resolve {"grid":"E4"} refs on
+      // coordinate fields so the drawing anchors to real slide content.
+      // where:'slide' = annotate the page's actual diagrams; 'board'
+      // (default) = build the whiteboard visualization.
+      if (step.viz.type === 'sketch' && Array.isArray(step.viz.ops)) {
+        out.viz = {
+          type: 'sketch',
+          where: step.viz.where === 'slide' ? 'slide' : 'board',
+          ops: step.viz.ops.map(resolveSketchGrid).filter(Boolean)
+        };
+      }
     }
     steps.push(out);
   }
@@ -310,4 +321,27 @@ function gridToXY(g) {
   const m = /^\s*([A-P])\s*(10|[1-9])\s*$/i.exec(g);
   if (!m) return null;
   return { x: (m[1].toUpperCase().charCodeAt(0) - 65 + 0.5) / 16, y: (Number(m[2]) - 0.5) / 10 };
+}
+
+// Sketch ops: resolve {"grid":"E4"} on any coordinate field to the cell
+// center (same 0-1 viewport space — the sketch draws ON the slide). Numeric
+// coordinates pass through untouched; numeric always wins.
+function resolveSketchGrid(op) {
+  if (!op || typeof op !== 'object') return op;
+  const out = Object.assign({}, op);
+  const gridFields = ['x', 'y', 'x1', 'y1', 'x2', 'y2'];
+  for (const f of gridFields) {
+    if (out[f] != null && Number.isFinite(Number(out[f]))) continue; // numeric wins
+    const g = out[f] != null && out[f].grid ? gridToXY(out[f].grid) : (typeof out[f] === 'string' ? gridToXY(out[f]) : null);
+    if (g) out[f] = f === 'x' || f === 'x1' || f === 'x2' ? g.x : g.y;
+  }
+  if (Array.isArray(out.pts)) {
+    out.pts = out.pts.map((p) => {
+      if (!Array.isArray(p) || p.length < 2) return p;
+      const gx = Number.isFinite(Number(p[0])) ? Number(p[0]) : (typeof p[0] === 'string' ? (gridToXY(p[0]) || {}).x : (p[0] && p[0].grid ? (gridToXY(p[0].grid) || {}).x : undefined));
+      const gy = Number.isFinite(Number(p[1])) ? Number(p[1]) : (typeof p[1] === 'string' ? (gridToXY(p[1]) || {}).y : (p[1] && p[1].grid ? (gridToXY(p[1].grid) || {}).y : undefined));
+      return [gx, gy];
+    });
+  }
+  return out;
 }

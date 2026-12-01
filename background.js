@@ -164,7 +164,7 @@ async function explainLiveSlide() {
 
   await injectOverlay(tab.id);
   await postToTab(tab.id, { type: 'HIDE_OVERLAY' });
-  await postToTab(tab.id, { type: 'SHOW_STATUS', text: '📸 Reading the slide…' });
+  await postToTab(tab.id, { type: 'SHOW_STATUS', text: '🔍 Scanning the page…' });
 
   let dataUrl;
   try {

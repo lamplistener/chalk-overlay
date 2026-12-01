@@ -305,8 +305,8 @@ ok('fetch hit DEFAULT /chat/completions with data-URL image', !!fetched
   && fetched.auth === 'Bearer sk-test'
   && fetched.body.messages[1].content[1].image_url.url === 'data:image/jpeg;base64,QUJD');
 const statuses = sentToTab.filter(([, m]) => m.type === 'SHOW_STATUS').map(([, m]) => m.text);
-ok('status sequence "Reading" -> "thinking"', statuses.length === 2
-  && /Reading/.test(statuses[0]) && /thinking/i.test(statuses[1]), statuses.join(' | '));
+ok('status sequence "Scanning" -> "thinking"', statuses.length === 2
+  && /Scanning/i.test(statuses[0]) && /thinking/i.test(statuses[1]), statuses.join(' | '));
 ok('RENDER_STEPS source=live', sentToTab.some(([, m]) => m.type === 'RENDER_STEPS' && m.source === 'live'));
 
 // Page context: GET_PAGE_TEXT reply from the tab rides into the LLM user prompt.

@@ -596,8 +596,15 @@
     } else if (String(v.type) === 'sketch') {
       const ops = sanitizeSketch(v.ops);
       if (!ops) return;
-      if (state.viz.kind !== 'sketch') state.viz.sketch.length = 0; // kind switch resets the board
+      // where:'slide' = annotation over the page's diagrams; anything else
+      // (default 'board') = the whiteboard. A mode switch resets the board.
+      const where = v.where === 'slide' ? 'slide' : 'board';
+      if (state.viz.kind !== 'sketch' || state.viz.where !== where) state.viz.sketch.length = 0;
       state.viz.kind = 'sketch';
+      state.viz.where = where;
+      // board mode = the dark chalkboard surface: always white chalk + panel,
+      // lightSlide only governs the slide-annotation palette.
+      if (where === 'board') state.viz.lightSlide = false;
       state.viz.sketch.push({ ops: ops });
       if (state.viz.sketch.length > 12) state.viz.sketch.shift(); // hard cap on accumulated steps
       state.viz.alpha = 1;
@@ -680,10 +687,11 @@
     ctx.clearRect(0, 0, state.vizW, state.vizH);
     const v = state.viz;
     if (!v.kind) return;
-    // Chalkboard panel: legacy mode only (flag never seen). Once a lesson
-    // carries lightSlide, the palette adapts instead — dark chalk directly
-    // on light slides, white chalk on dark ones, no floating panel.
-    const panel = state.viz.lightSlide === undefined ? vizPanelRect(v) : null;
+    // Chalkboard panel: sketch BOARD mode (the whiteboard surface) and
+    // legacy flag-less lessons. where:'slide' annotations draw directly on
+    // the page — marker on paper, no floating panel.
+    const panel = v.kind === 'sketch' && v.where === 'slide' ? null
+      : (v.kind === 'sketch' || v.lightSlide === undefined ? vizPanelRect(v) : null);
     if (panel) drawBoardPanel(ctx, panel);
     if (v.kind === 'array') drawArrayScene(ctx);
     else if (v.kind === 'sketch') drawSketchScene(ctx);
@@ -821,51 +829,72 @@
      kind switch. New ops draw on progressively — one op at a time inside a
      ~360ms window — so the board builds like a lecturer writing. */
 
+  // Coordinate intake: plain decimals win; {"grid":"E4"} refs or "E4"
+  // strings resolve to the burned-grid cell center (16 cols A-P, 10 rows
+  // 1-10) — same math as api.js parseSteps, so direct RENDER_STEPS
+  // injections stay aligned with the LLM path. NaN = invalid.
+  function coordNum(v, axis) {
+    if (typeof v === 'number' && Number.isFinite(v)) return v;
+    const g = (v && typeof v === 'object' && typeof v.grid === 'string') ? v.grid : (typeof v === 'string' ? v : null);
+    if (typeof g === 'string') {
+      const m = /^\s*([A-P])\s*(10|[1-9])\s*$/i.exec(g);
+      if (m) {
+        if (axis === 'x') return (m[1].toUpperCase().charCodeAt(0) - 65 + 0.5) / 16;
+        return (Number(m[2]) - 0.5) / 10;
+      }
+    }
+    return NaN;
+  }
+
   function sanitizeSketch(raw) {
     if (!Array.isArray(raw)) return null;
     const ops = [];
     for (const src of raw.slice(0, 30)) { // ~30 ops per step cap (CONTRACT)
       if (!src || typeof src !== 'object') continue;
       const kind = String(src.op);
+      const cx = (v) => coordNum(v, 'x');
+      const cy = (v) => coordNum(v, 'y');
       if (kind === 'ring') {
-        ops.push({
+        if (isFinite(cx(src.x)) && isFinite(cy(src.y))) ops.push({
           op: 'ring',
-          x: clampNum(src.x, 0, 1), y: clampNum(src.y, 0, 1),
+          x: clampNum(cx(src.x), 0, 1), y: clampNum(cy(src.y), 0, 1),
           r: clampNum(src.r, 0.02, 0.5),
           sides: Math.min(12, Math.max(3, Math.round(Number(src.sides) || 6)))
         });
       } else if (kind === 'line') {
-        ops.push({
+        if (isFinite(cx(src.x1)) && isFinite(cy(src.y1)) && isFinite(cx(src.x2)) && isFinite(cy(src.y2))) ops.push({
           op: 'line',
-          x1: clampNum(src.x1, 0, 1), y1: clampNum(src.y1, 0, 1),
-          x2: clampNum(src.x2, 0, 1), y2: clampNum(src.y2, 0, 1)
+          x1: clampNum(cx(src.x1), 0, 1), y1: clampNum(cy(src.y1), 0, 1),
+          x2: clampNum(cx(src.x2), 0, 1), y2: clampNum(cy(src.y2), 0, 1)
         });
       } else if (kind === 'curve') {
         const pts = [];
         const rawPts = Array.isArray(src.pts) ? src.pts.slice(0, 12) : [];
         for (const p of rawPts) {
           if (Array.isArray(p) && p.length >= 2) {
-            pts.push([clampNum(p[0], 0, 1), clampNum(p[1], 0, 1)]);
+            const gx = cx(p[0]), gy = cy(p[1]);
+            if (isFinite(gx) && isFinite(gy)) pts.push([clampNum(gx, 0, 1), clampNum(gy, 0, 1)]);
           }
         }
         if (pts.length >= 2) ops.push({ op: 'curve', pts: pts, closed: !!src.closed });
       } else if (kind === 'arrow') {
-        ops.push({
+        if (isFinite(cx(src.x1)) && isFinite(cy(src.y1)) && isFinite(cx(src.x2)) && isFinite(cy(src.y2))) ops.push({
           op: 'arrow',
-          x1: clampNum(src.x1, 0, 1), y1: clampNum(src.y1, 0, 1),
-          x2: clampNum(src.x2, 0, 1), y2: clampNum(src.y2, 0, 1),
+          x1: clampNum(cx(src.x1), 0, 1), y1: clampNum(cy(src.y1), 0, 1),
+          x2: clampNum(cx(src.x2), 0, 1), y2: clampNum(cy(src.y2), 0, 1),
           bend: clampNum(src.bend, -1, 1),
           half: !!src.half
         });
       } else if (kind === 'label') {
         const text = String(src.text == null ? '' : src.text).slice(0, 12).trim();
-        if (text) ops.push({ op: 'label', x: clampNum(src.x, 0, 1), y: clampNum(src.y, 0, 1), text: text });
+        if (text && isFinite(cx(src.x)) && isFinite(cy(src.y))) ops.push({ op: 'label', x: clampNum(cx(src.x), 0, 1), y: clampNum(cy(src.y), 0, 1), text: text });
       } else if (kind === 'highlight') {
         // translucent yellow band over the key region — the sketch
-        // highlighter (CONTRACT). x/y center, w/h size, board units.
+        // highlighter (CONTRACT). x/y center, w/h size; grid refs allowed.
         const w = clampNum(src.w, 0.04, 1), h = clampNum(src.h, 0.04, 1);
-        if (w > 0 && h > 0) {
-          ops.push({ op: 'highlight', x: clampNum(src.x, 0, 1), y: clampNum(src.y, 0, 1), w: w, h: h });
+        const hx = cx(src.x), hy = cy(src.y);
+        if (w > 0 && h > 0 && isFinite(hx) && isFinite(hy)) {
+          ops.push({ op: 'highlight', x: clampNum(hx, 0, 1), y: clampNum(hy, 0, 1), w: w, h: h });
         }
       }
       // unknown op kinds are dropped silently
@@ -874,12 +903,20 @@
   }
 
   // The board: a fixed region of the viewport; board-space 0-1 maps onto it.
+  // TWO sketch modes (user: differentiate explanation-drawing-on-diagram
+  // from visualization-drawing):
+  //   where:'slide' — ANNOTATION: strokes draw ON the page's actual diagrams
+  //     (their ring, their arrow), coordinates 0-1 of the SLIDE aligned with
+  //     the burned grid, marker palette by lightSlide, no panel.
+  //   where:'board' (default) — VISUALIZATION: the right-docked chalkboard,
+  //     coordinates 0-1 of the BOARD, dark panel + white chalk.
   function sketchBoard() {
     const w = state.vizW;
     const h = state.vizH;
-    // Docked to the RIGHT margin, vertically centered — a classroom side
-    // board. The reading column stays visible: the teacher draws BESIDE the
-    // content, never on top of it (user report: centered board blocked text).
+    if (state.viz.where === 'slide') {
+      return { x: 0, y: 0, w: w, h: h };
+    }
+    // Docked to the RIGHT margin, vertically centered — the classroom board.
     const bw = Math.max(240, Math.min(480, Math.round(w * 0.38)));
     const bh = Math.max(180, Math.min(Math.round(h * 0.62), Math.round(bw * 0.78)));
     return { x: w - bw - 24, y: Math.round((h - bh) / 2), w: bw, h: bh };
@@ -1376,6 +1413,22 @@
           !(state.drag && state.drag.active)) { // the user's hand wins over the lesson
         walkTo(Number(step.moveTo.x), Number(step.moveTo.y));
       }
+      // A highlight op on a SLIDE annotation is THE pointer: the teacher
+      // stands in the yellow box (user: "the tutor should sit in the yellow
+      // thing"), near the start of the highlighted region — it wins over
+      // moveTo for that step. Board visualizations keep moveTo.
+      try {
+        const ops = step.viz && step.viz.type === 'sketch' && step.viz.where === 'slide' && Array.isArray(step.viz.ops) ? step.viz.ops : null;
+        const hl = ops && ops.find((o) => o && o.op === 'highlight');
+        const hx = hl ? coordNum(hl.x, 'x') : NaN;
+        const hy = hl ? coordNum(hl.y, 'y') : NaN;
+        if (hl && isFinite(hx) && isFinite(hy) && !(state.drag && state.drag.active)) {
+          walkTo(
+            clampNum(hx - (Number(hl.w) || 0) * 0.25, 0.02, 0.98),
+            clampNum(hy - (Number(hl.h) || 0) * 0.25, 0.02, 0.98)
+          );
+        }
+      } catch (_e2) { /* highlight walk is best-effort */ }
       renderStepViz(step);
     } catch (_e) { /* never break the lesson renderer */ }
   }
