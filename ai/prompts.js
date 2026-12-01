@@ -27,6 +27,7 @@ export const LESSON_V2_SYSTEM = [
   '  {"op":"curve","pts":[[0.2,0.2],[0.25,0.24],[0.3,0.2]],"closed":false} // smooth chalk curve; closed:true joins it into a loop',
   '  {"op":"arrow","x1":0.45,"y1":0.38,"x2":0.62,"y2":0.44,"half":true,"bend":0.35} // electron arrow (half = one pair)',
   '  {"op":"label","x":0.62,"y":0.4,"text":"Cl"}         // atom or term in chalk text',
+  '  Limits (the board enforces): max 30 ops per step and 12 points per curve (extras dropped), labels cut at 12 chars — keep them tiny (Cl, H+, Cl⁻).',
   '  USE SKETCH whenever showing beats telling: mechanisms, structures, geometry, force diagrams, derivations. Teach like a lecturer: step 1 the skeleton, then reagents, then the electron arrows, then charges and products — one addition per step, narrated in the say field.',
   '',
   'COORDINATE GRID: the screenshot you receive has a yellow grid burned onto it — columns A-P (left to right) and rows 1-10 (top to bottom), with each cell labeled (like "E4") in its corner. USE GRID REFERENCES instead of guessing decimal coordinates — they land on the exact content you mean.',
