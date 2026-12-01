@@ -25,6 +25,7 @@
   const WALK_MS = 700;    // moveTo walk duration (ease-in-out)
   const SWAP_MS = 400;    // array swap arc duration
   const ARROW_MS = 300;   // arrows fade-in duration
+  const SKETCH_MS = 360;  // sketch draw-on window (new ops reveal one at a time)
   const GHOST_ALPHAS = [0.22, 0.11]; // 1-step-old / 2-steps-old diagrams
   const CLICK_DELAY = 240; // single-vs-double click discrimination
 
@@ -39,7 +40,7 @@
     viz: {
       kind: null, raf: 0, alpha: 1, animT0: 0, animT: 1,
       items: null, ghosts: [], hi: [], cmp: [], swap: null, note: '',
-      arrows: null, arrowGhosts: []
+      arrows: null, arrowGhosts: [], sketch: []
     }
   };
 
@@ -305,6 +306,17 @@
       state.viz.animT0 = performance.now();
       state.viz.animT = 0;
       startVizLoop();
+    } else if (String(v.type) === 'sketch') {
+      const ops = sanitizeSketch(v.ops);
+      if (!ops) return;
+      if (state.viz.kind !== 'sketch') state.viz.sketch.length = 0; // kind switch resets the board
+      state.viz.kind = 'sketch';
+      state.viz.sketch.push({ ops: ops });
+      if (state.viz.sketch.length > 12) state.viz.sketch.shift(); // hard cap on accumulated steps
+      state.viz.alpha = 1;
+      state.viz.animT0 = performance.now();
+      state.viz.animT = 0;
+      startVizLoop();
     }
   }
 
@@ -321,6 +333,9 @@
       active = v.animT < 1;
     } else if (v.kind === 'arrows') {
       v.animT = Math.min(1, (now - v.animT0) / ARROW_MS);
+      active = v.animT < 1;
+    } else if (v.kind === 'sketch') {
+      v.animT = Math.min(1, (now - v.animT0) / SKETCH_MS);
       active = v.animT < 1;
     }
     drawViz();
@@ -348,6 +363,7 @@
     v.ghosts.length = 0;
     v.arrows = null;
     v.arrowGhosts.length = 0;
+    v.sketch.length = 0;
     v.swap = null;
     v.alpha = 1;
     if (state.ctx) state.ctx.clearRect(0, 0, state.vizW, state.vizH);
@@ -382,12 +398,14 @@
     const panel = vizPanelRect(v);
     if (panel) drawBoardPanel(ctx, panel);
     if (v.kind === 'array') drawArrayScene(ctx);
+    else if (v.kind === 'sketch') drawSketchScene(ctx);
     else drawArrowsScene(ctx);
   }
 
   // Bounds of everything the viz will draw, in canvas px.
   function vizPanelRect(v) {
     const pad = 26;
+    if (v.kind === 'sketch') return sketchPanelRect(v);
     if (v.kind === 'array') {
       const rows = [v.items].concat(v.ghosts || []);
       let xMin = Infinity, xMax = -Infinity, y = 0, cell = 0;
@@ -507,6 +525,320 @@
     ctx.fillText(text, cx, cy + 1);
   }
 
+  /* ================= sketch viz: free-form lecture drawing =================
+     CONTRACT: coordinates are 0-1 of the BOARD (not the slide). Each step's
+     ops are ADDED to the board; previous strokes persist with an age fade
+     (newest 1.0, 1-step-old 0.85, older 0.55) and reset on lessonEnd or a viz
+     kind switch. New ops draw on progressively — one op at a time inside a
+     ~360ms window — so the board builds like a lecturer writing. */
+
+  function sanitizeSketch(raw) {
+    if (!Array.isArray(raw)) return null;
+    const ops = [];
+    for (const src of raw.slice(0, 30)) { // ~30 ops per step cap (CONTRACT)
+      if (!src || typeof src !== 'object') continue;
+      const kind = String(src.op);
+      if (kind === 'ring') {
+        ops.push({
+          op: 'ring',
+          x: clampNum(src.x, 0, 1), y: clampNum(src.y, 0, 1),
+          r: clampNum(src.r, 0.02, 0.5),
+          sides: Math.min(12, Math.max(3, Math.round(Number(src.sides) || 6)))
+        });
+      } else if (kind === 'line') {
+        ops.push({
+          op: 'line',
+          x1: clampNum(src.x1, 0, 1), y1: clampNum(src.y1, 0, 1),
+          x2: clampNum(src.x2, 0, 1), y2: clampNum(src.y2, 0, 1)
+        });
+      } else if (kind === 'curve') {
+        const pts = [];
+        const rawPts = Array.isArray(src.pts) ? src.pts.slice(0, 12) : [];
+        for (const p of rawPts) {
+          if (Array.isArray(p) && p.length >= 2) {
+            pts.push([clampNum(p[0], 0, 1), clampNum(p[1], 0, 1)]);
+          }
+        }
+        if (pts.length >= 2) ops.push({ op: 'curve', pts: pts, closed: !!src.closed });
+      } else if (kind === 'arrow') {
+        ops.push({
+          op: 'arrow',
+          x1: clampNum(src.x1, 0, 1), y1: clampNum(src.y1, 0, 1),
+          x2: clampNum(src.x2, 0, 1), y2: clampNum(src.y2, 0, 1),
+          bend: clampNum(src.bend, -1, 1),
+          half: !!src.half
+        });
+      } else if (kind === 'label') {
+        const text = String(src.text == null ? '' : src.text).slice(0, 12).trim();
+        if (text) ops.push({ op: 'label', x: clampNum(src.x, 0, 1), y: clampNum(src.y, 0, 1), text: text });
+      }
+      // unknown op kinds are dropped silently
+    }
+    return ops.length ? ops : null;
+  }
+
+  // The board: a fixed region of the viewport; board-space 0-1 maps onto it.
+  function sketchBoard() {
+    const w = state.vizW;
+    const h = state.vizH;
+    const bw = Math.max(240, Math.min(560, w * 0.44));
+    const bh = Math.max(180, bw * 0.72);
+    return { x: (w - bw) / 2, y: Math.round(h * 0.13), w: bw, h: bh };
+  }
+
+  function boardPx(board, x, y) {
+    return [board.x + x * board.w, board.y + y * board.h];
+  }
+
+  // Deterministic per-op RNG so redraws are pixel-stable (no shimmer).
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a |= 0; a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function opSeed(nums) {
+    let h = 2166136261;
+    for (const n of nums) {
+      h = (h ^ Math.round((Number(n) || 0) * 1000)) >>> 0;
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h >>> 0;
+  }
+
+  // Slightly irregular polygon — a hand-drawn hexagon, not a perfect one.
+  function ringPts(op, board) {
+    const rng = mulberry32(opSeed([op.x, op.y, op.r, op.sides, 77]));
+    const c = boardPx(board, op.x, op.y);
+    const rx = op.r * board.w; // radius from board width keeps rings regular
+    const pts = [];
+    const start = -Math.PI / 2;
+    for (let i = 0; i < op.sides; i++) {
+      const a = start + (i * 2 * Math.PI) / op.sides + (rng() - 0.5) * 0.06;
+      const rr = rx * (1 + (rng() - 0.5) * 0.09);
+      pts.push([c[0] + Math.cos(a) * rr, c[1] + Math.sin(a) * rr]);
+    }
+    pts.push(pts[0].slice()); // close the ring
+    return pts;
+  }
+
+  // 3 points with a subtle mid wobble — a lecturer's bond is not a ruler.
+  function linePts(op, board) {
+    const rng = mulberry32(opSeed([op.x1, op.y1, op.x2, op.y2, 31]));
+    const a = boardPx(board, op.x1, op.y1);
+    const b = boardPx(board, op.x2, op.y2);
+    return [
+      a,
+      [(a[0] + b[0]) / 2 + (rng() - 0.5) * 3, (a[1] + b[1]) / 2 + (rng() - 0.5) * 3],
+      b
+    ];
+  }
+
+  function catmull(a, b, c, d, t) {
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return 0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+  }
+
+  // Catmull-Rom through the points, 4 samples per segment, chalk wobble.
+  function curvePts(op, board) {
+    const rng = mulberry32(opSeed([op.pts.length, op.pts[0][0], op.pts[0][1], op.pts[op.pts.length - 1][0], 13]));
+    const src = op.pts.map((p) => boardPx(board, p[0], p[1]));
+    const out = [];
+    for (let i = 0; i < src.length - 1; i++) {
+      const p0 = src[i === 0 ? 0 : i - 1];
+      const p1 = src[i];
+      const p2 = src[i + 1];
+      const p3 = src[Math.min(src.length - 1, i + 2)];
+      for (let s = 0; s < 4; s++) {
+        const t = s / 4;
+        out.push([
+          catmull(p0[0], p1[0], p2[0], p3[0], t) + (rng() - 0.5) * 2.4,
+          catmull(p0[1], p1[1], p2[1], p3[1], t) + (rng() - 0.5) * 2.4
+        ]);
+      }
+    }
+    out.push(src[src.length - 1].slice());
+    if (op.closed) out.push(src[0].slice());
+    return out;
+  }
+
+  // Same bezier + tangent math as the arrows viz, mapped to canvas px.
+  function arrowGeometry(op, board) {
+    const a = boardPx(board, op.x1, op.y1);
+    const b = boardPx(board, op.x2, op.y2);
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const dist = Math.max(1, Math.hypot(dx, dy));
+    const px = -dy / dist, py = dx / dist;
+    const bendPx = op.bend * dist * 0.35;
+    const c = [(a[0] + b[0]) / 2 + px * bendPx, (a[1] + b[1]) / 2 + py * bendPx];
+    const pts = [];
+    for (let s = 0; s <= 14; s++) {
+      const t = s / 14;
+      const mt = 1 - t;
+      pts.push([
+        mt * mt * a[0] + 2 * mt * t * c[0] + t * t * b[0],
+        mt * mt * a[1] + 2 * mt * t * c[1] + t * t * b[1]
+      ]);
+    }
+    const tlen = Math.max(1, Math.hypot(b[0] - c[0], b[1] - c[1]));
+    return { a: a, b: b, c: c, pts: pts, tx: (b[0] - c[0]) / tlen, ty: (b[1] - c[1]) / tlen };
+  }
+
+  // Progressive chalk polyline: draws the first `t` of the arc length.
+  function drawPartialPolyline(ctx, pts, t) {
+    if (!pts || pts.length < 2 || t <= 0) return;
+    let total = 0;
+    for (let i = 1; i < pts.length; i++) {
+      total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    }
+    if (total <= 0) return;
+    let remaining = total * Math.min(1, t);
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) {
+      const seg = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      if (seg <= remaining) {
+        ctx.lineTo(pts[i][0], pts[i][1]);
+        remaining -= seg;
+      } else {
+        const f = remaining / seg;
+        ctx.lineTo(pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * f,
+                   pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * f);
+        break;
+      }
+    }
+    ctx.stroke();
+  }
+
+  function chalkText(ctx, text, x, y, size) {
+    ctx.fillStyle = '#f3f6f2';
+    ctx.font = size + 'px "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x, y);
+  }
+
+  function drawSketchScene(ctx) {
+    const v = state.viz;
+    const board = sketchBoard();
+    const groups = v.sketch;
+    for (let g = 0; g < groups.length; g++) {
+      const age = groups.length - 1 - g;
+      const groupAlpha = (age === 0 ? 1 : (age === 1 ? 0.85 : 0.55)) * v.alpha;
+      const isNew = g === groups.length - 1;
+      const ops = groups[g].ops;
+      ctx.save();
+      ctx.globalAlpha = groupAlpha;
+      for (let i = 0; i < ops.length; i++) {
+        // newest group: ops reveal one at a time inside the anim window
+        const localT = isNew ? Math.max(0, Math.min(1, v.animT * ops.length - i)) : 1;
+        if (localT > 0) drawSketchOp(ctx, ops[i], board, localT, groupAlpha);
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawSketchOp(ctx, op, board, t, groupAlpha) {
+    if (op.op === 'label') {
+      const at = boardPx(board, op.x, op.y);
+      ctx.save();
+      ctx.globalAlpha = groupAlpha * t; // chalk writes in as its slice plays
+      chalkText(ctx, op.text, at[0], at[1], 22);
+      ctx.restore();
+      return;
+    }
+    ctx.strokeStyle = '#f3f6f2';
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (op.op === 'arrow') {
+      const geo = arrowGeometry(op, board);
+      drawPartialPolyline(ctx, geo.pts, Math.min(1, t / 0.9)); // body first
+      if (t > 0.85) { // then the head fades in
+        ctx.save();
+        ctx.globalAlpha = groupAlpha * ((t - 0.85) / 0.15);
+        drawArrowHead(ctx, geo.b[0], geo.b[1], geo.tx, geo.ty, op.half, op.bend);
+        ctx.restore();
+      }
+      return;
+    }
+    let pts = null;
+    if (op.op === 'ring') pts = ringPts(op, board);
+    else if (op.op === 'line') pts = linePts(op, board);
+    else if (op.op === 'curve') pts = curvePts(op, board);
+    if (pts) drawPartialPolyline(ctx, pts, t);
+  }
+
+  // Panel bounds from the accumulated strokes (labels measured with the real
+  // font), a minimum board size so early single-stroke steps do not look
+  // tiny, clamped to the canvas.
+  function sketchPanelRect(v) {
+    const board = sketchBoard();
+    let xMin = Infinity, yMin = Infinity, xMax = -Infinity, yMax = -Infinity;
+    const add = (x, y) => {
+      if (!isFinite(x) || !isFinite(y)) return;
+      if (x < xMin) xMin = x;
+      if (y < yMin) yMin = y;
+      if (x > xMax) xMax = x;
+      if (y > yMax) yMax = y;
+    };
+    const ctx = state.ctx;
+    for (const group of v.sketch) {
+      for (const op of group.ops) {
+        if (op.op === 'label') {
+          const at = boardPx(board, op.x, op.y);
+          let w = op.text.length * 12;
+          if (ctx) {
+            try {
+              ctx.font = '22px "Segoe Print", "Comic Sans MS", cursive';
+              w = Math.max(10, ctx.measureText(op.text).width);
+            } catch (_e) { /* measureText unavailable in some stubs */ }
+          }
+          add(at[0] - w / 2 - 4, at[1] - 14);
+          add(at[0] + w / 2 + 4, at[1] + 14);
+        } else if (op.op === 'ring') {
+          const c = boardPx(board, op.x, op.y);
+          const rx = op.r * board.w;
+          add(c[0] - rx, c[1] - rx);
+          add(c[0] + rx, c[1] + rx);
+        } else if (op.op === 'line') {
+          const p1 = boardPx(board, op.x1, op.y1);
+          const p2 = boardPx(board, op.x2, op.y2);
+          add(p1[0], p1[1]);
+          add(p2[0], p2[1]);
+        } else if (op.op === 'curve') {
+          for (const p of op.pts) {
+            const q = boardPx(board, p[0], p[1]);
+            add(q[0], q[1]);
+          }
+        } else if (op.op === 'arrow') {
+          const geo = arrowGeometry(op, board);
+          add(geo.a[0], geo.a[1]);
+          add(geo.b[0], geo.b[1]);
+          add(geo.c[0], geo.c[1]); // the bulge — curves must stay on the board
+        }
+      }
+    }
+    if (!isFinite(xMin)) return null;
+    const pad = 26;
+    let x = xMin - pad, y = yMin - pad;
+    let w = xMax - xMin + pad * 2;
+    let h = yMax - yMin + pad * 2;
+    const minW = 170, minH = 130;
+    if (w < minW) { x -= (minW - w) / 2; w = minW; }
+    if (h < minH) { y -= (minH - h) / 2; h = minH; }
+    x = Math.max(4, x);
+    y = Math.max(4, y);
+    w = Math.min(w, state.vizW - x - 4);
+    h = Math.min(h, state.vizH - y - 4);
+    return { x: x, y: y, w: w, h: h };
+  }
+
   function drawArrayScene(ctx) {
     const v = state.viz;
     // ghost states (what the array looked like 1–2 steps ago) behind, faded
@@ -553,6 +885,22 @@
     drawArrowOps(ctx, v.arrows, v.alpha * v.animT);
   }
 
+  // Shared arrowhead: full = two barbs, half = one (electron pair, on the
+  // concave side). Used by the arrows viz and by sketch arrow ops.
+  function drawArrowHead(ctx, tipX, tipY, tangentX, tangentY, half, bend) {
+    const barb = 13;
+    const head = Math.PI - 0.5;
+    const baseAngle = Math.atan2(tangentY, tangentX);
+    const sides = half ? [(bend >= 0 ? -1 : 1)] : [1, -1];
+    for (const side of sides) {
+      const a = baseAngle + side * head;
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(tipX + Math.cos(a) * barb, tipY + Math.sin(a) * barb);
+      ctx.stroke();
+    }
+  }
+
   function drawArrowOps(ctx, ops, alpha) {
     if (!ops || !ops.length) return;
     const w = state.vizW;
@@ -580,18 +928,7 @@
       // arrowhead(s) at (b) along the tangent b - control
       const tx = bx - cx, ty = by - cy;
       const tlen = Math.max(1, Math.hypot(tx, ty));
-      const ux = tx / tlen, uy = ty / tlen;
-      const barb = 13;
-      const head = Math.PI - 0.5;
-      const baseAngle = Math.atan2(uy, ux);
-      const sides = op.half ? [(op.bend >= 0 ? -1 : 1)] : [1, -1];
-      for (const side of sides) {
-        const a = baseAngle + side * head;
-        ctx.beginPath();
-        ctx.moveTo(bx, by);
-        ctx.lineTo(bx + Math.cos(a) * barb, by + Math.sin(a) * barb);
-        ctx.stroke();
-      }
+      drawArrowHead(ctx, bx, by, tx / tlen, ty / tlen, op.half, op.bend);
 
       if (op.label) {
         // quadratic midpoint: 0.25*a + 0.5*c + 0.25*b, nudged off the line
