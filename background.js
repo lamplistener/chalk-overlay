@@ -155,6 +155,8 @@ async function explainLiveSlide() {
   // Burn the labeled coordinate grid onto the capture so the model can anchor
   // draw ops / moveTo to real content (blind decimal coordinates drift).
   try { dataUrl = await burnGrid(dataUrl); } catch (_e) { /* raw capture still works */ }
+  let lightSlide = false;
+  try { lightSlide = await sampleBrightness(dataUrl); } catch (_e) { /* default: white chalk */ }
   const imageBase64 = String(dataUrl).split(',')[1];
 
   await postToTab(tab.id, { type: 'SHOW_STATUS', text: '🧠 AI tutor is thinking…' });
@@ -191,7 +193,7 @@ async function explainLiveSlide() {
     throw new Error(parsed.error);
   }
 
-  await postToTab(tab.id, { type: 'RENDER_STEPS', lesson: parsed.lesson, source: 'live' });
+  await postToTab(tab.id, { type: 'RENDER_STEPS', lesson: parsed.lesson, source: 'live', lightSlide });
   const usedTotal = Number(tokensUsed) + usage.promptTokens + usage.completionTokens;
   await chrome.storage.local.set({ tokensUsed: usedTotal });
   return { ok: true, stepCount: parsed.lesson.steps.length, title: parsed.lesson.title, tokensUsed: usedTotal };
@@ -282,6 +284,8 @@ async function handleClarify(message) {
     // anchor its draw ops precisely too.
     let griddedUrl = dataUrl;
     try { griddedUrl = await burnGrid(dataUrl); } catch (_e) { /* raw capture still works */ }
+    let lightSlide = false;
+    try { lightSlide = await sampleBrightness(griddedUrl); } catch (_e) { /* default: white chalk */ }
     const imageBase64 = String(griddedUrl).split(',')[1];
 
     // Clarify = a mini v2 LESSON focused on the highlighted region (not a
@@ -316,7 +320,7 @@ async function handleClarify(message) {
     if (tab && tab.id) {
       await injectOverlay(tab.id);
       await postToTab(tab.id, { type: 'HIDE_OVERLAY' });
-      await postToTab(tab.id, { type: 'RENDER_STEPS', lesson: parsed.lesson, source: 'live' });
+      await postToTab(tab.id, { type: 'RENDER_STEPS', lesson: parsed.lesson, source: 'live', lightSlide });
     }
 
     const { tokensUsed = 0 } = await chrome.storage.local.get('tokensUsed');
@@ -331,6 +335,25 @@ async function handleClarify(message) {
     }
     return { ok: false, error: message_ };
   }
+}
+
+// Mean luminance of the captured slide (downscaled to 8x8) — decides the
+// chalk scheme. Light slides (white decks) get dark chalk for readability.
+async function sampleBrightness(dataUrl) {
+  const blob = await (await fetch(dataUrl)).blob();
+  const bitmap = await createImageBitmap(blob);
+  const S = 8;
+  const canvas = new OffscreenCanvas(S, S);
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(bitmap, 0, 0, S, S);
+  bitmap.close();
+  const d = ctx.getImageData(0, 0, S, S).data;
+  let sum = 0;
+  const n = d.length / 4;
+  for (let i = 0; i < d.length; i += 4) {
+    sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+  }
+  return (sum / n) > 150; // > ~59% mean luminance counts as a light slide
 }
 
 // Burns a labeled coordinate grid onto the captured slide: dashed yellow

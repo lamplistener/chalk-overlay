@@ -86,7 +86,7 @@
   ].join('');
 
   const state = {
-    lesson: null, source: 'live', i: 0, playing: false, finished: false,
+    lesson: null, source: 'live', i: 0, playing: false, finished: false, lightSlide: false,
     startedAt: 0, pausedAt: 0,
     cache: [],   // prepared draw ops per step (recomputed on resize)
     ops: [], totalDur: 1,
@@ -123,6 +123,13 @@
   const px = (x) => x * state.w;
   const py = (y) => y * state.h;
   const baseWidth = (w) => Math.max(2, Math.min(state.w, state.h) * 0.0045) * (w || 1);
+
+  // Dark-chalk equivalents for light (white) slides: white -> dark slate,
+  // chalk yellow -> dark gold. Keyed by the parser's palette output.
+  const LIGHT_SLIDE_CHALK = {
+    '#ffffff': '#2f3a33',
+    '#ffe89a': '#9a7b1e'
+  };
 
   // Off every polyline point by a seeded amount -> hand-drawn wobble.
   function jitter(points, amp, rng) {
@@ -189,7 +196,11 @@
     for (let oi = 0; oi < draw.length; oi++) {
       const op = draw[oi];
       const rng = mulberry32(1013 * (stepIndex + 7) + 7717 * (oi + 3));
-      const color = hexToRgb(op.color);
+      // Light-slide remap: white/yellow chalk is near-invisible on white
+      // decks — swap to dark chalk. Mid-tone palette colors (red/amber/green/
+      // pink) read on both and pass through.
+      const colorHex = state.lightSlide && LIGHT_SLIDE_CHALK[op.color] ? LIGHT_SLIDE_CHALK[op.color] : op.color;
+      const color = hexToRgb(colorHex);
       const width = baseWidth(op.w);
       let strokes = null;
       let dur = 700;
@@ -693,11 +704,14 @@
 
   /* ================= entry points (wire messages) ================= */
 
-  function startLesson(lesson, source) {
+  function startLesson(lesson, source, lightSlide) {
     if (!lesson || !Array.isArray(lesson.steps) || lesson.steps.length === 0) return;
     clearTimeout(state.statusTimer);
     state.lesson = { title: lesson.title || 'Chalk lesson', steps: lesson.steps };
     state.source = source || 'live';
+    // Light slides (white decks) switch the chalk scheme to dark strokes —
+    // sampled by background.js (sampleBrightness) per lesson.
+    state.lightSlide = !!lightSlide;
     buildDom();
     resize();
     setPillMode('player');
@@ -745,7 +759,7 @@
     if (!message || typeof message.type !== 'string') return;
     switch (message.type) {
       case 'SHOW_STATUS': showStatus(message); break;
-      case 'RENDER_STEPS': startLesson(message.lesson, message.source); break;
+      case 'RENDER_STEPS': startLesson(message.lesson, message.source, message.lightSlide); break;
       case 'HIDE_OVERLAY': closeOverlay(); break;
     }
   });
