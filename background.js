@@ -152,6 +152,9 @@ async function explainLiveSlide() {
     });
     return { ok: false, error: 'captureVisibleTab failed: ' + ((err && err.message) || err) };
   }
+  // Burn the labeled coordinate grid onto the capture so the model can anchor
+  // draw ops / moveTo to real content (blind decimal coordinates drift).
+  try { dataUrl = await burnGrid(dataUrl); } catch (_e) { /* raw capture still works */ }
   const imageBase64 = String(dataUrl).split(',')[1];
 
   await postToTab(tab.id, { type: 'SHOW_STATUS', text: '🧠 AI tutor is thinking…' });
@@ -275,7 +278,11 @@ async function handleClarify(message) {
     // captureVisibleTab needs activeTab (granted by opening the popup /
     // firing the command on this tab) or a host permission.
     const dataUrl = await chrome.tabs.captureVisibleTab(null, { format: 'jpeg', quality: 80 });
-    const imageBase64 = String(dataUrl).split(',')[1];
+    // Same coordinate grid as the explain pipeline, so the region lesson can
+    // anchor its draw ops precisely too.
+    let griddedUrl = dataUrl;
+    try { griddedUrl = await burnGrid(dataUrl); } catch (_e) { /* raw capture still works */ }
+    const imageBase64 = String(griddedUrl).split(',')[1];
 
     // Clarify = a mini v2 LESSON focused on the highlighted region (not a
     // text blip): full-viewport image so draw/moveTo coordinates line up
@@ -326,6 +333,53 @@ async function handleClarify(message) {
   }
 }
 
+// Burns a labeled coordinate grid onto the captured slide: dashed yellow
+// lines every 1/10 (columns A-J) and 1/6 (rows 1-6) of the image, with the
+// cell label (e.g. "E4") printed in each cell. parseSteps() resolves
+// {grid:"E4"} references to the same cell centers, so the model can anchor
+// chalk ops to real content instead of guessing decimal coordinates.
+async function burnGrid(dataUrl) {
+  const blob = await (await fetch(dataUrl)).blob();
+  const bitmap = await createImageBitmap(blob);
+  const W = bitmap.width, H = bitmap.height;
+  const canvas = new OffscreenCanvas(W, H);
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  const COLS = 10, ROWS = 6;
+  const line = Math.max(1, Math.round(W / 900));
+  ctx.strokeStyle = 'rgba(255,235,59,0.4)';
+  ctx.lineWidth = line;
+  const dash = Math.max(3, Math.round(W / 200));
+  ctx.setLineDash([dash, dash]);
+  for (let c = 1; c < COLS; c++) {
+    const x = Math.round(W * c / COLS) + 0.5;
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  }
+  for (let r = 1; r < ROWS; r++) {
+    const y = Math.round(H * r / ROWS) + 0.5;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.font = '600 ' + Math.max(13, Math.round(W / 70)) + 'px "Segoe UI", Arial, sans-serif';
+  ctx.fillStyle = 'rgba(255,235,59,0.95)';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  const cellW = W / COLS, cellH = H / ROWS;
+  for (let c = 0; c < COLS; c++) {
+    for (let r = 0; r < ROWS; r++) {
+      ctx.fillText(String.fromCharCode(65 + c) + (r + 1), c * cellW + 4, r * cellH + 3);
+    }
+  }
+  const outBlob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.82 });
+  const bytes = new Uint8Array(await outBlob.arrayBuffer());
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 8192) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+  }
+  return 'data:image/jpeg;base64,' + btoa(binary);
+}
+
 // The highlighted rect arrives in viewport CSS px (content.js clarify.submit
 // also ships vw/vh); normalize to the 0-1 viewport space the overlay draws in.
 function normalizedRegion(message) {
@@ -348,7 +402,7 @@ function clarifyUserPrompt(message) {
   return 'The user highlighted one region of this slide to focus on: x from ' + p(r.x) +
     '% to ' + p(r.x + r.w) + '%, y from ' + p(r.y) + '% to ' + p(r.y + r.h) +
     '% of the viewport. Teach ONLY the content inside that highlighted region, in 2-4 steps. ' +
-    'Keep the usual JSON output shape; use viewport coordinates (0-1) for draw ops and moveTo as normal, pointed at content inside the region.';
+    'Keep the usual JSON output shape; use GRID references ({"grid":"E4"} — cells of the burned-in yellow grid) for draw ops and moveTo, pointed at content inside the region.';
 }
 
 /* Live lessons speak through the configured TTS voice (content.js cannot

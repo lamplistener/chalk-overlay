@@ -188,9 +188,14 @@ function validateLesson(json) {
     // v2 (companion mode): optional movement target + structured viz — kept
     // for the companion layer, rendered by companion/companion.js.
     const move = step && step.moveTo;
+    let moveTo = null;
     if (move && Number.isFinite(Number(move.x)) && Number.isFinite(Number(move.y))) {
-      out.moveTo = { x: clamp01(Number(move.x)), y: clamp01(Number(move.y)) };
+      moveTo = { x: clamp01(Number(move.x)), y: clamp01(Number(move.y)) };
+    } else if (move && move.grid) {
+      const g = gridToXY(move.grid);
+      if (g) moveTo = { x: clamp01(g.x), y: clamp01(g.y) };
     }
+    if (moveTo) out.moveTo = moveTo;
     if (step && step.viz && typeof step.viz === 'object' && typeof step.viz.type === 'string') {
       out.viz = step.viz; // the companion renderer validates per viz type
     }
@@ -211,6 +216,23 @@ function normalizeOp(op) {
   if (!op || typeof op !== 'object') return null;
   const type = KNOWN_TYPES.has(op.type) ? op.type : null;
   if (!type) return null;
+  // Grid references ("E4" — cells of the coordinate grid burned onto the
+  // captured screenshot by background.js) resolve to viewport coordinates.
+  // Explicit numeric coordinates win when both are given.
+  const g1 = gridToXY(op.grid);
+  const g2 = gridToXY(op.grid2);
+  if (g1 || g2) {
+    const src = { ...op };
+    if (g1) {
+      if (!Number.isFinite(Number(src.x))) src.x = g1.x;
+      if (!Number.isFinite(Number(src.y))) src.y = g1.y;
+    }
+    if (g2) {
+      if (!Number.isFinite(Number(src.x2))) src.x2 = g2.x;
+      if (!Number.isFinite(Number(src.y2))) src.y2 = g2.y;
+    }
+    op = src;
+  }
   const base = {
     type,
     color: normalizeColor(op.color),
@@ -260,4 +282,14 @@ function normalizeColor(color) {
   if (typeof color !== 'string') return '#ffffff';
   const hex = color.trim();
   return /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(hex) ? hex : '#ffffff';
+}
+
+// "E4" -> center of grid column E (A-J, 10 columns) and row 4 (1-6) in 0-1
+// viewport space. The same grid is burned onto the captured screenshot by
+// background.js (burnGrid) so the model can anchor chalk ops to real content.
+function gridToXY(g) {
+  if (typeof g !== 'string') return null;
+  const m = /^\s*([A-J])\s*([1-6])\s*$/i.exec(g);
+  if (!m) return null;
+  return { x: (m[1].toUpperCase().charCodeAt(0) - 65 + 0.5) / 10, y: (Number(m[2]) - 0.5) / 6 };
 }

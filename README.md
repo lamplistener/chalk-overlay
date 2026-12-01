@@ -9,6 +9,7 @@
 - **Runtime TTS voice** — live lessons speak every step through the provider's `/audio/speech` endpoint (default `ilmu-tts-v2.1` / `voice_1`; override via `ttsModel`/`ttsVoice` in the popup storage or `ai/config.local.js`), with the browser voice as automatic fallback. Demo Mode uses the bundled pre-rendered clips — keyless and offline.
 - **Double-click the teacher → snip a region → it teaches THAT region**: the highlighted rect gets a chalk frame, the prompt is region-focused, and the teacher walks over and gives a mini-lesson with the same voice + visuals.
 - **Viz chalkboard panel** — the array/mechanism diagram draws on a dark rounded chalkboard panel (with shadow + border), so chalk strokes stay readable on light/white slides.
+- **Grid-anchored chalk marks** — a labeled A–J / 1–6 coordinate grid is burned onto the screenshot before it reaches the LLM, so circles/underlines/arrows land on the actual content instead of drifting; the prompt also limits drawing to at most one purposeful mark per step.
 
 ## Install (60 seconds)
 

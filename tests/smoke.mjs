@@ -136,6 +136,42 @@ ok('viz without a string type dropped silently',
 ok('minimal viz {type:"array"} kept',
   v2edge.ok === true && v2edge.lesson.steps[6].viz.type === 'array');
 
+// Grid references (the coordinate grid burned onto the capture by
+// background.js) resolve to cell centers; numeric coords win on conflict.
+const gridded = parseSteps(JSON.stringify({
+  title: 'grid',
+  steps: [
+    { id: 1, say: 'grid step', moveTo: { grid: 'E4' },
+      draw: [
+        { type: 'circle', grid: 'C2', r: 0.05 },
+        { type: 'underline', grid: 'D3', grid2: 'H3' },
+        { type: 'text', grid: 'J6', text: 'corner' },
+        { type: 'arrow', grid: 'A1', grid2: 'B2', x: 0.11 }
+      ] },
+    { id: 2, say: 'numeric wins', moveTo: { grid: 'E4', x: 0.2, y: 0.3 }, draw: [] }
+  ]
+}));
+ok('moveTo grid "E4" -> center (0.45, 7/12)',
+  gridded.ok === true && gridded.lesson.steps[0].moveTo.x === 0.45
+    && Math.abs(gridded.lesson.steps[0].moveTo.y - 7 / 12) < 1e-9,
+  JSON.stringify(gridded.ok && gridded.lesson.steps[0].moveTo));
+const gops = gridded.ok ? gridded.lesson.steps[0].draw : [];
+ok('circle grid "C2" -> (0.25, 0.25)',
+  gops[0] && gops[0].x === 0.25 && gops[0].y === 0.25,
+  JSON.stringify(gops[0]));
+ok('underline grid D3->H3 -> (0.35, 5/12)-(0.75, 5/12)',
+  gops[1] && gops[1].x === 0.35 && gops[1].x2 === 0.75 && Math.abs(gops[1].y - 5 / 12) < 1e-9,
+  JSON.stringify(gops[1]));
+ok('text grid "J6" -> (0.95, 11/12)',
+  gops[2] && gops[2].x === 0.95 && Math.abs(gops[2].y - 11 / 12) < 1e-9,
+  JSON.stringify(gops[2]));
+ok('numeric x wins over grid on conflict',
+  gops[3] && gops[3].x === 0.11 && Math.abs(gops[3].y - 1 / 12) < 1e-9,
+  JSON.stringify(gops[3]));
+ok('moveTo numeric wins over grid',
+  gridded.ok === true && gridded.lesson.steps[1].moveTo.x === 0.2 && gridded.lesson.steps[1].moveTo.y === 0.3,
+  JSON.stringify(gridded.ok && gridded.lesson.steps[1].moveTo));
+
 const capped = parseSteps(JSON.stringify({
   title: 'big',
   steps: Array.from({ length: 15 }, (_, i) => ({

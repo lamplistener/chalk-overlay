@@ -24,7 +24,8 @@ the tech lead integrates and commits. Verify with `node --check <file>`.
 Each step may now ALSO carry:
 
 - `"moveTo": {"x": 0.5, "y": 0.62}` — the companion walks here (normalized 0–1
-  of the viewport) while this step plays.
+  of the viewport) while this step plays. **Grid shorthand: `{"grid": "E4"}`**
+  (see the coordinate grid below) — the parser resolves it to the cell center.
 - `"viz"` — a structured diagram rendered on the companion's own layer (NOT the
   chalk canvas). Object with a `type`:
   - `{"type":"array","items":[23,5,42,16],"highlight":[1],"swap":[0,1],"compare":[2,3],"note":"pivot=42"}`
@@ -34,6 +35,22 @@ Each step may now ALSO carry:
     — reaction-mechanism arrows on the slide. `half:true` = organic "curly"
     half-arrow (electron pair), `bend` −1..1 = curvature, optional `label` sits
     near the midpoint.
+
+## Coordinate grid (alignment anchoring)
+
+`background.js` burns a labeled grid onto every captured screenshot before it
+goes to the LLM: 10 columns **A-J** (left to right) x 6 rows **1-6** (top to
+bottom), dashed yellow lines, cell label (e.g. "E4") printed in each cell
+corner. The prompt tells the model to reference these cells instead of guessing
+decimal coordinates, and `parseSteps` resolves them:
+
+- draw ops: `"grid": "E4"` (position) and `"grid2": "G4"` (end point for
+  arrow/line/rect/underline). Explicit numeric `x`/`y`/`x2`/`y2` win when both
+  are given.
+- `moveTo`: `{"grid": "E4"}` — same resolution, numbers win.
+- Cell center math: `x = (col + 0.5) / 10`, `y = (row - 0.5) / 6`
+  (A=0 ... J=9; rows 1-6). Keep `burnGrid` in background.js and `gridToXY` in
+  ai/api.js in sync with these constants.
 
 v1 `draw` ops (circle/rect/arrow/line/underline/text on the chalk canvas) are
 unchanged. v2 fields are optional per step; the parser keeps them when present.
