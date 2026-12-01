@@ -56,7 +56,7 @@ Each step may now ALSO carry:
 ## Coordinate grid (alignment anchoring)
 
 `background.js` burns a labeled grid onto every captured screenshot before it
-goes to the LLM: 10 columns **A-J** (left to right) x 6 rows **1-6** (top to
+goes to the LLM: 16 columns **A-P** (left to right) x 10 rows **1-10** (top to
 bottom), dashed yellow lines, cell label (e.g. "E4") printed in each cell
 corner. The prompt tells the model to reference these cells instead of guessing
 decimal coordinates, and `parseSteps` resolves them:
@@ -65,9 +65,16 @@ decimal coordinates, and `parseSteps` resolves them:
   arrow/line/rect/underline). Explicit numeric `x`/`y`/`x2`/`y2` win when both
   are given.
 - `moveTo`: `{"grid": "E4"}` — same resolution, numbers win.
-- Cell center math: `x = (col + 0.5) / 10`, `y = (row - 0.5) / 6`
-  (A=0 ... J=9; rows 1-6). Keep `burnGrid` in background.js and `gridToXY` in
+- Cell center math: `x = (col + 0.5) / 16`, `y = (row - 0.5) / 10`
+  (A=0 ... P=15; rows 1-10). Keep `burnGrid` in background.js and `gridToXY` in
   ai/api.js in sync with these constants.
+- **Chalk palette (color by meaning):** `red` = critical/danger, `amber` =
+  important/caution, `yellow` = emphasis, `green` = correct/found, `pink` =
+  gentle emphasis, `white` = neutral default. `normalizeColor` maps these names
+  to hex; raw hex still passes through.
+- **`highlighter` draw op:** `{"type":"highlighter","grid":"D4","grid2":"H4","color":"yellow"}`
+  — a translucent marker band behind a line (the emphasis layer), rendered as a
+  rounded fill at ~0.3 alpha in content.js.
 
 v1 `draw` ops (circle/rect/arrow/line/underline/text on the chalk canvas) are
 unchanged. v2 fields are optional per step; the parser keeps them when present.

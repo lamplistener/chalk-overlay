@@ -180,7 +180,9 @@
 
   function prepareStep(step, stepIndex) {
     const scale = Math.min(state.w, state.h);
-    const amp = Math.max(1.4, scale * 0.0032);
+    // Gentle hand-drawn wobble — chalk, not jitter. (Halved from the old
+    // jank; the texture comes from the multi-pass stroke, not the wobble.)
+    const amp = Math.max(0.9, scale * 0.0016);
     const ops = [];
     const draw = Array.isArray(step && step.draw) ? step.draw : [];
 
@@ -199,19 +201,21 @@
           const pts = [];
           for (let s = 0; s <= 72; s++) {
             const a = (s / 72) * Math.PI * 2 - Math.PI / 2;
-            const rr = r * (1 + 0.018 * Math.sin(3 * a + phase));
+            // barely-elliptical sweep reads as a smooth hand-drawn circle
+            const rr = r * (1 + 0.006 * Math.sin(2 * a + phase));
             pts.push([cx + Math.cos(a) * rr, cy + Math.sin(a) * rr]);
           }
-          strokes = [jitter(pts, amp, rng)];
+          strokes = [jitter(pts, amp * 0.55, rng)];
           dur = 780;
           break;
         }
         case 'rect': {
           const x1 = px(op.x), y1 = py(op.y), x2 = px(op.x2), y2 = py(op.y2);
-          const ov = scale * 0.01 + rng() * scale * 0.012; // corner overshoot
+          // tiny corner overshoot only — the sketchbook look without jank
+          const ov = scale * 0.004 + rng() * scale * 0.006;
           const corners = [
             [x1 - ov, y1 - ov], [x2 + ov, y1 - ov], [x2 + ov, y2 + ov],
-            [x1 - ov, y2 + ov], [x1 - ov * 1.2, y1 - ov]
+            [x1 - ov, y2 + ov], [x1 - ov, y1 - ov]
           ];
           const pts = [];
           for (let e = 0; e < 4; e++) {
@@ -221,9 +225,21 @@
               pts.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
             }
           }
-          strokes = [jitter(pts, amp, rng)];
+          strokes = [jitter(pts, amp * 0.55, rng)];
           dur = 900;
           break;
+        }
+        case 'highlighter': {
+          // Translucent marker sweep behind a line of text — the emphasis
+          // layer. Filled band, no strokes.
+          const xa = Math.min(px(op.x), px(op.x2)), ya = Math.min(py(op.y), py(op.y2));
+          const xb = Math.max(px(op.x), px(op.x2)), yb = Math.max(py(op.y), py(op.y2));
+          ops.push({
+            kind: 'highlighter',
+            x: xa, y: ya, w: Math.max(16, xb - xa), h: Math.max(12, yb - ya),
+            color, dur: 480
+          });
+          continue;
         }
         case 'arrow': {
           const x1 = px(op.x), y1 = py(op.y), x2 = px(op.x2), y2 = py(op.y2);
@@ -336,6 +352,24 @@
     ctx.globalAlpha = 1;
   }
 
+  // Highlighter: a translucent marker band sweeping in behind text.
+  function drawHighlighter(op, t, alpha) {
+    const ctx = state.ctx;
+    const padX = op.h * 0.22;
+    const padY = op.h * 0.14;
+    ctx.save();
+    ctx.globalAlpha = alpha * 0.30 * t;
+    ctx.fillStyle = 'rgb(' + op.color + ')';
+    ctx.beginPath();
+    const rx = op.x - padX, ry = op.y - padY;
+    const rw = op.w + padX * 2, rh = op.h + padY * 2;
+    const rad = Math.min(rh / 2, 12);
+    if (ctx.roundRect) ctx.roundRect(rx, ry, rw, rh, rad);
+    else ctx.rect(rx, ry, rw, rh);
+    ctx.fill();
+    ctx.restore();
+  }
+
   // Draws a step's ops; `elapsed` is ms into the step (Infinity = draw everything).
   function drawOps(ops, elapsed, alpha) {
     let start = 0;
@@ -343,6 +377,7 @@
       const local = Math.min(1, Math.max(0, (elapsed - start) / op.dur));
       if (local > 0) {
         if (op.kind === 'text') drawChalkText(op, local, alpha);
+        else if (op.kind === 'highlighter') drawHighlighter(op, local, alpha);
         else drawChalkStrokes(op, local, alpha);
       }
       start += op.dur;

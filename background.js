@@ -334,10 +334,11 @@ async function handleClarify(message) {
 }
 
 // Burns a labeled coordinate grid onto the captured slide: dashed yellow
-// lines every 1/10 (columns A-J) and 1/6 (rows 1-6) of the image, with the
+// lines every 1/16 (columns A-P) and 1/10 (rows 1-10) of the image, with the
 // cell label (e.g. "E4") printed in each cell. parseSteps() resolves
 // {grid:"E4"} references to the same cell centers, so the model can anchor
-// chalk ops to real content instead of guessing decimal coordinates.
+// chalk ops to real content instead of guessing decimal coordinates. The
+// 16x10 density keeps cell centers within ~half a text line of real content.
 async function burnGrid(dataUrl) {
   const blob = await (await fetch(dataUrl)).blob();
   const bitmap = await createImageBitmap(blob);
@@ -346,11 +347,11 @@ async function burnGrid(dataUrl) {
   const ctx = canvas.getContext('2d');
   ctx.drawImage(bitmap, 0, 0);
   bitmap.close();
-  const COLS = 10, ROWS = 6;
-  const line = Math.max(1, Math.round(W / 900));
-  ctx.strokeStyle = 'rgba(255,235,59,0.4)';
+  const COLS = 16, ROWS = 10;
+  const line = Math.max(1, Math.round(W / 1100));
+  ctx.strokeStyle = 'rgba(255,235,59,0.32)';
   ctx.lineWidth = line;
-  const dash = Math.max(3, Math.round(W / 200));
+  const dash = Math.max(3, Math.round(W / 260));
   ctx.setLineDash([dash, dash]);
   for (let c = 1; c < COLS; c++) {
     const x = Math.round(W * c / COLS) + 0.5;
@@ -361,14 +362,14 @@ async function burnGrid(dataUrl) {
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
   }
   ctx.setLineDash([]);
-  ctx.font = '600 ' + Math.max(13, Math.round(W / 70)) + 'px "Segoe UI", Arial, sans-serif';
-  ctx.fillStyle = 'rgba(255,235,59,0.95)';
+  ctx.font = '600 ' + Math.max(11, Math.round(W / 100)) + 'px "Segoe UI", Arial, sans-serif';
+  ctx.fillStyle = 'rgba(255,235,59,0.9)';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   const cellW = W / COLS, cellH = H / ROWS;
   for (let c = 0; c < COLS; c++) {
     for (let r = 0; r < ROWS; r++) {
-      ctx.fillText(String.fromCharCode(65 + c) + (r + 1), c * cellW + 4, r * cellH + 3);
+      ctx.fillText(String.fromCharCode(65 + c) + (r + 1), c * cellW + 3, r * cellH + 2);
     }
   }
   const outBlob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.82 });

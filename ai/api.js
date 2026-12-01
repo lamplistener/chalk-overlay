@@ -123,7 +123,7 @@ export async function synthesizeSpeech({ apiKey, baseUrl, model, voice, text }) 
   return { audioBase64: btoa(binary), mimeType: /audio/i.test(mime) ? mime : 'audio/mpeg' };
 }
 
-const KNOWN_TYPES = new Set(['circle', 'rect', 'arrow', 'line', 'underline', 'text']);
+const KNOWN_TYPES = new Set(['circle', 'rect', 'arrow', 'line', 'underline', 'text', 'highlighter']);
 
 /**
  * Parses whatever the model actually replied (markdown fences, prose, trailing
@@ -248,6 +248,7 @@ function normalizeOp(op) {
         r: Math.min(0.5, Math.abs(num(op.r, 0.1)))
       };
     case 'rect':
+    case 'highlighter':
     case 'arrow':
     case 'line':
     case 'underline': {
@@ -278,18 +279,34 @@ function normalizeOp(op) {
   }
 }
 
+// Semantic chalk palette — color by MEANING so marks carry severity:
+// red = critical/danger, amber = important/caution, yellow = emphasis,
+// green = correct/found, pink = gentle emphasis, white = neutral (default).
+const CHALK_PALETTE = {
+  red: '#ff6b6b',
+  amber: '#ffb454',
+  yellow: '#ffe89a',
+  green: '#a8f0c6',
+  pink: '#ff9ecb',
+  white: '#ffffff'
+};
+
 function normalizeColor(color) {
-  if (typeof color !== 'string') return '#ffffff';
-  const hex = color.trim();
-  return /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(hex) ? hex : '#ffffff';
+  if (typeof color === 'string') {
+    const key = color.trim().toLowerCase();
+    if (CHALK_PALETTE[key]) return CHALK_PALETTE[key];
+    const hex = color.trim();
+    if (/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(hex)) return hex;
+  }
+  return '#ffffff';
 }
 
-// "E4" -> center of grid column E (A-J, 10 columns) and row 4 (1-6) in 0-1
+// "E4" -> center of grid column E (A-P, 16 columns) and row 4 (1-10) in 0-1
 // viewport space. The same grid is burned onto the captured screenshot by
 // background.js (burnGrid) so the model can anchor chalk ops to real content.
 function gridToXY(g) {
   if (typeof g !== 'string') return null;
-  const m = /^\s*([A-J])\s*([1-6])\s*$/i.exec(g);
+  const m = /^\s*([A-P])\s*(10|[1-9])\s*$/i.exec(g);
   if (!m) return null;
-  return { x: (m[1].toUpperCase().charCodeAt(0) - 65 + 0.5) / 10, y: (Number(m[2]) - 0.5) / 6 };
+  return { x: (m[1].toUpperCase().charCodeAt(0) - 65 + 0.5) / 16, y: (Number(m[2]) - 0.5) / 10 };
 }

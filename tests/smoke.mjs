@@ -72,8 +72,8 @@ const mixed = parseSteps(JSON.stringify({
   ] }]
 }));
 ok('unknown op types dropped', mixed.ok === true && mixed.lesson.steps[0].draw.length === 1, JSON.stringify(mixed));
-ok('bad color / w clamped', mixed.ok === true
-  && mixed.lesson.steps[0].draw[0].color === '#ffffff'
+ok('palette color accepted (red -> #ff6b6b) / w clamped', mixed.ok === true
+  && mixed.lesson.steps[0].draw[0].color === '#ff6b6b'
   && mixed.lesson.steps[0].draw[0].w === 4);
 
 // v2 (companion mode): moveTo + viz must survive the parser untouched.
@@ -137,7 +137,8 @@ ok('minimal viz {type:"array"} kept',
   v2edge.ok === true && v2edge.lesson.steps[6].viz.type === 'array');
 
 // Grid references (the coordinate grid burned onto the capture by
-// background.js) resolve to cell centers; numeric coords win on conflict.
+// background.js — 16 cols A-P, 10 rows 1-10) resolve to cell centers;
+// numeric coords win on conflict.
 const gridded = parseSteps(JSON.stringify({
   title: 'grid',
   steps: [
@@ -146,28 +147,47 @@ const gridded = parseSteps(JSON.stringify({
         { type: 'circle', grid: 'C2', r: 0.05 },
         { type: 'underline', grid: 'D3', grid2: 'H3' },
         { type: 'text', grid: 'J6', text: 'corner' },
-        { type: 'arrow', grid: 'A1', grid2: 'B2', x: 0.11 }
+        { type: 'arrow', grid: 'A1', grid2: 'B2', x: 0.11 },
+        { type: 'highlighter', grid: 'D5', grid2: 'K5', color: 'yellow' },
+        { type: 'circle', grid: 'P10', r: 0.03, color: 'red' }
       ] },
-    { id: 2, say: 'numeric wins', moveTo: { grid: 'E4', x: 0.2, y: 0.3 }, draw: [] }
+    { id: 2, say: 'numeric wins', moveTo: { grid: 'E4', x: 0.2, y: 0.3 },
+      draw: [
+        { type: 'circle', grid: 'A11', r: 0.03 },
+        { type: 'rect', color: 'amber' }
+      ] }
   ]
 }));
-ok('moveTo grid "E4" -> center (0.45, 7/12)',
-  gridded.ok === true && gridded.lesson.steps[0].moveTo.x === 0.45
-    && Math.abs(gridded.lesson.steps[0].moveTo.y - 7 / 12) < 1e-9,
+ok('moveTo grid "E4" -> center (4.5/16, 3.5/10)',
+  gridded.ok === true && gridded.lesson.steps[0].moveTo.x === 4.5 / 16
+    && gridded.lesson.steps[0].moveTo.y === 3.5 / 10,
   JSON.stringify(gridded.ok && gridded.lesson.steps[0].moveTo));
 const gops = gridded.ok ? gridded.lesson.steps[0].draw : [];
-ok('circle grid "C2" -> (0.25, 0.25)',
-  gops[0] && gops[0].x === 0.25 && gops[0].y === 0.25,
+ok('circle grid "C2" -> (2.5/16, 1.5/10)',
+  gops[0] && gops[0].x === 2.5 / 16 && gops[0].y === 1.5 / 10,
   JSON.stringify(gops[0]));
-ok('underline grid D3->H3 -> (0.35, 5/12)-(0.75, 5/12)',
-  gops[1] && gops[1].x === 0.35 && gops[1].x2 === 0.75 && Math.abs(gops[1].y - 5 / 12) < 1e-9,
+ok('underline grid D3->H3 -> (3.5/16, 2.5/10)-(7.5/16, 2.5/10)',
+  gops[1] && gops[1].x === 3.5 / 16 && gops[1].x2 === 7.5 / 16 && gops[1].y === 2.5 / 10,
   JSON.stringify(gops[1]));
-ok('text grid "J6" -> (0.95, 11/12)',
-  gops[2] && gops[2].x === 0.95 && Math.abs(gops[2].y - 11 / 12) < 1e-9,
+ok('text grid "J6" -> (9.5/16, 5.5/10)',
+  gops[2] && gops[2].x === 9.5 / 16 && gops[2].y === 5.5 / 10,
   JSON.stringify(gops[2]));
 ok('numeric x wins over grid on conflict',
-  gops[3] && gops[3].x === 0.11 && Math.abs(gops[3].y - 1 / 12) < 1e-9,
+  gops[3] && gops[3].x === 0.11 && gops[3].y === 0.5 / 10,
   JSON.stringify(gops[3]));
+ok('highlighter op parsed with grid endpoints + palette color',
+  gops[4] && gops[4].type === 'highlighter' && gops[4].x === 3.5 / 16
+    && gops[4].x2 === 10.5 / 16 && gops[4].color === '#ffe89a',
+  JSON.stringify(gops[4]));
+ok('grid "P10" corner cell -> (15.5/16, 9.5/10)',
+  gops[5] && gops[5].x === 15.5 / 16 && gops[5].y === 9.5 / 10 && gops[5].color === '#ff6b6b',
+  JSON.stringify(gops[5]));
+ok('invalid row "A11" ignored (op kept, default coords)',
+  gops[6] === undefined && gops.length === 6, JSON.stringify(gops.length));
+const gops2 = gridded.ok ? gridded.lesson.steps[1].draw : [];
+ok('palette names map: amber -> #ffb454',
+  gops2[1] && gops2[1].color === '#ffb454' && gops2[0] && gops2[0].x === 0.5,
+  JSON.stringify(gops2));
 ok('moveTo numeric wins over grid',
   gridded.ok === true && gridded.lesson.steps[1].moveTo.x === 0.2 && gridded.lesson.steps[1].moveTo.y === 0.3,
   JSON.stringify(gridded.ok && gridded.lesson.steps[1].moveTo));
