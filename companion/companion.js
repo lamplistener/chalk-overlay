@@ -36,6 +36,7 @@
     pos: { x: 0, y: 0 },
     walkRaf: 0, clickTimer: 0, bubbleTimer: 0, escBound: false,
     snipActive: false, snipStart: null,
+    drag: null, suppressClick: false, idleCorner: null,
     vizW: 0, vizH: 0,
     viz: {
       kind: null, raf: 0, alpha: 1, animT0: 0, animT: 1,
@@ -123,8 +124,9 @@
     state.host.style.top = Math.round(state.pos.y) + 'px';
 
     // Clicks on shadow children retarget to the host; event.detail tells
-    // single from double.
+    // single from double. Pointer events handle drag-to-snap.
     state.host.addEventListener('click', onClick);
+    bindDrag();
 
     if (!state.escBound) {
       state.escBound = true;
@@ -200,6 +202,72 @@
   }
 
   /* ================= walk ================= */
+
+  // Snap zones: released above 35% of the viewport height -> top row,
+  // left of 50% of the width -> left column.
+  function cornerFor(x, y) {
+    const w = window.innerWidth || 1280;
+    const h = window.innerHeight || 720;
+    const row = (y / h) < 0.35 ? 'top' : 'bottom';
+    const col = (x / w) < 0.5 ? 'left' : 'right';
+    return row + '-' + col;
+  }
+
+  // Idle position for a corner in walkTo-normalized coords — the same inset
+  // math as the initial bottom-right placement (18px edge inset, ICON/2).
+  function cornerTarget(corner) {
+    const w = window.innerWidth || 1280;
+    const h = window.innerHeight || 720;
+    const inset = 18 + ICON / 2;
+    const nx = corner.indexOf('left') !== -1 ? inset / w : 1 - inset / w;
+    const ny = corner.indexOf('top') !== -1 ? inset / h : 1 - inset / h;
+    return { x: nx, y: ny };
+  }
+
+  // Drag-to-snap: pointerdown + move >8px = drag (the teacher follows the
+  // cursor); on release he glides to the nearest corner zone and that corner
+  // becomes the idle spot for the page lifetime. Taps (<8px) fall through to
+  // the normal click flow (single = chat toggle, double = snip).
+  function bindDrag() {
+    state.host.addEventListener('pointerdown', (event) => {
+      if (state.snipActive) return;
+      try {
+        if (state.host.setPointerCapture && event.pointerId != null) {
+          state.host.setPointerCapture(event.pointerId);
+        }
+      } catch (_e) { /* capture is best-effort; harness stubs lack it */ }
+      state.drag = { startX: event.clientX, startY: event.clientY, active: false };
+    });
+    state.host.addEventListener('pointermove', (event) => {
+      const drag = state.drag;
+      if (!drag) return;
+      if (!drag.active) {
+        const dx = event.clientX - drag.startX;
+        const dy = event.clientY - drag.startY;
+        if (Math.hypot(dx, dy) <= 8) return; // still a tap so far
+        drag.active = true;
+        clearTimeout(state.clickTimer); // a pending chat toggle must not fire mid-drag
+        if (state.walkRaf) { window.cancelAnimationFrame(state.walkRaf); state.walkRaf = 0; }
+      }
+      const w = window.innerWidth || 1280;
+      const h = window.innerHeight || 720;
+      state.pos.x = clampNum(event.clientX - ICON / 2, 8, Math.max(8, w - ICON - 8));
+      state.pos.y = clampNum(event.clientY - ICON / 2, 8, Math.max(8, h - ICON - 8));
+      state.host.style.left = Math.round(state.pos.x) + 'px';
+      state.host.style.top = Math.round(state.pos.y) + 'px';
+    });
+    state.host.addEventListener('pointerup', () => {
+      const drag = state.drag;
+      state.drag = null;
+      if (!drag || !drag.active) return; // tap: normal click flow
+      state.suppressClick = true; // the click after pointerup must not toggle chat
+      const cx = state.pos.x + ICON / 2;
+      const cy = state.pos.y + ICON / 2;
+      const target = cornerTarget(cornerFor(cx, cy));
+      state.idleCorner = target; // the new idle spot for this page
+      walkTo(target.x, target.y); // glide to the snapped corner
+    });
+  }
 
   function walkTo(nx, ny) {
     build();

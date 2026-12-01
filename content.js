@@ -551,7 +551,7 @@
     state.finished = false;
     state.sayEl.textContent = step.say;
     state.countEl.textContent = (state.i + 1) + '/' + steps.length;
-    emit('step', { step: step, index: state.i, total: steps.length }); // companion bus (v2)
+    emit('step', { step: step, index: state.i, total: steps.length, lightSlide: state.lightSlide }); // companion bus (v2) — lightSlide flips the viz palette with the chalk canvas
     if (state.playing) {
       state.startedAt = performance.now();
       state.pausedAt = 0;
