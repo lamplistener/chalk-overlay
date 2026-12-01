@@ -128,8 +128,11 @@
       state.escBound = true;
       document.addEventListener('keydown', (event) => {
         if (event.key === 'Escape' && state.snipActive) {
-          endSnip();
-          hideBubble();
+          // Deferred: content.js's Esc listener may run before or after this
+          // one and consults ChalkOverlay.holdsEscape() — snip must still
+          // read active during the whole key dispatch so the lesson overlay
+          // is not closed underneath us. The close goes to the snip only.
+          setTimeout(() => { endSnip(); hideBubble(); }, 0);
         }
       }, true);
       window.addEventListener('resize', () => {
@@ -170,16 +173,9 @@
     state.host.style.top = Math.round(state.pos.y) + 'px';
   }
 
-  // Keep the companion above content.js's chalk root: both hosts share the
-  // max z-index, so DOM order decides. Re-appending on every step/status
-  // (cheap, idempotent) restores our order after the chalk root is rebuilt.
-  function raiseCompanion() {
-    try {
-      if (state.host && state.host.parentNode === document.documentElement) {
-        document.documentElement.appendChild(state.host);
-      }
-    } catch (_e) { /* never break the lesson renderer */ }
-  }
+  // Z-order is deterministic now: content.js's overlay root sits at
+  // 2147483646, this host at 2147483647 — always on top, no DOM reordering
+  // needed (raiseCompanion() was removed once that scheme landed).
 
   /* ================= speech bubble ================= */
 
@@ -603,7 +599,6 @@
 
   function startSnip() {
     build();
-    raiseCompanion();
     state.snipActive = true;
     state.snipHint.textContent = 'Drag over the confusing region — Esc to cancel';
     state.snipSel.classList.remove('active');
@@ -625,7 +620,6 @@
     try {
       const step = evt && evt.step;
       if (!step) return;
-      raiseCompanion();
       state.host.classList.remove('settled');
       const meta = (typeof evt.index === 'number' && evt.total)
         ? (evt.index + 1) + '/' + evt.total
@@ -649,7 +643,6 @@
 
   function onStatus(evt) {
     try {
-      raiseCompanion();
       setBubble((evt && evt.text) || '…', null, (evt && evt.tone) === 'error' ? 'error' : null, 0);
     } catch (_e) { /* never break the lesson renderer */ }
   }
@@ -675,6 +668,21 @@
   window.ChalkOverlay.on('lessonEnd', onLessonEnd);
   window.ChalkOverlay.on('status', onStatus);
   window.ChalkOverlay.on('clarifyResult', onClarifyResult);
+
+  // Esc precedence (CONTRACT: topmost layer wins). The bus ships a default
+  // holdsEscape() => false; we override it so content.js's capture-phase Esc
+  // listener leaves the lesson overlay alone while our snip layer or the chat
+  // panel is open. Any previous wrapper is chained so other modules can hold
+  // Esc too.
+  const defaultHoldsEscape = window.ChalkOverlay.holdsEscape;
+  window.ChalkOverlay.holdsEscape = function () {
+    if (state.snipActive) return true;
+    try {
+      if (window.ChalkOverlayChat && typeof window.ChalkOverlayChat.isOpen === 'function' &&
+          window.ChalkOverlayChat.isOpen()) return true;
+    } catch (_e) { /* never break the lesson renderer */ }
+    return !!(defaultHoldsEscape && defaultHoldsEscape.call(window.ChalkOverlay));
+  };
 
   build();
 })();

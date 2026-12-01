@@ -78,10 +78,14 @@
     document.documentElement.appendChild(state.host);
 
     // Esc closes the panel without touching the lesson overlay's own Esc
-    // handler: we only act when the chat is open, and we never stop
-    // propagation (content.js's capture listener still sees the key).
+    // handler: content.js consults ChalkOverlay.holdsEscape() (the companion
+    // holds Esc while we are open) and skips closeOverlay. The close itself
+    // is deferred one tick so holdsEscape() still reads "chat open" for any
+    // Esc listener that runs after ours in the same key dispatch.
     document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && state.isOpen) closePanel();
+      if (event.key === 'Escape' && state.isOpen) {
+        setTimeout(closePanel, 0);
+      }
     }, true);
   }
 
@@ -147,7 +151,8 @@
   window.ChalkOverlayChat = {
     toggle() { if (state.isOpen) closePanel(); else openPanel(); },
     open: openPanel,
-    close: closePanel
+    close: closePanel,
+    isOpen() { return !!state.isOpen; }
   };
 
   /* ---------- bus: clarify answers also land in the chat ---------- */
