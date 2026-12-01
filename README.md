@@ -101,6 +101,10 @@ Optional on every op: `color` (hex, default `#ffffff`) and `w` (stroke-width mul
 
 The popup has **API base URL** and **Model** fields next to the key — all saved to `chrome.storage.local` on your machine only, never committed to the repo. Leave them empty for OpenAI (`gpt-4o-mini`, `https://api.openai.com/v1`); any OpenAI-compatible vision endpoint works:
 
+### Hardcoded local config (your machine only)
+
+Don't want to paste the key into the popup? Copy `ai/config.local.example.js` to `ai/config.local.js`, fill in your key / base URL / model, reload the extension. That file is **gitignored** — it never gets pushed — and popup settings still override it.
+
 ```js
 await chrome.storage.local.set({ apiKey: '…', baseUrl: 'https://your-relay/v1', model: 'your-vision-model' });
 ```

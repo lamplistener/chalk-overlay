@@ -1,0 +1,2 @@
+# Local secrets — never commit (see ai/config.local.example.js)
+ai/config.local.js

@@ -15,6 +15,16 @@ import { DEMO_STEPS } from './ai/demo-lesson.js';
 
 const SCRIPT_FILES = ['content.js']; // overlay.css is fetched by content.js into its Shadow DOM
 
+/* Optional hardcoded config: ai/config.local.js is gitignored so personal keys
+   never reach the public repo. Fresh clones won't have the file — that's fine. */
+let localConfigPromise = null;
+function loadLocalConfig() {
+  if (!localConfigPromise) {
+    localConfigPromise = import('./ai/config.local.js').catch(() => ({}));
+  }
+  return localConfigPromise;
+}
+
 /* ---------- helpers ---------- */
 
 async function getActiveTab() {
@@ -69,15 +79,21 @@ async function explainLiveSlide() {
   const tab = await getActiveTab();
   if (!tab || !tab.id) return { ok: false, error: 'No active tab.' };
 
-  const { apiKey, baseUrl, model } = await chrome.storage.local.get(['apiKey', 'baseUrl', 'model']);
+  // Config precedence: popup (chrome.storage.local) > ai/config.local.js
+  // (hardcoded, gitignored) > empty.
+  const stored = await chrome.storage.local.get(['apiKey', 'baseUrl', 'model']);
+  const local = await loadLocalConfig();
+  const apiKey = stored.apiKey || local.apiKey || '';
+  const baseUrl = stored.baseUrl || local.baseUrl || '';
+  const model = stored.model || local.model || '';
   if (!apiKey) {
     await injectOverlay(tab.id);
     await postToTab(tab.id, {
       type: 'SHOW_STATUS',
-      text: '⚠ No API key yet — paste one in the popup, or press Demo Mode.',
+      text: '⚠ No API key yet — set one in the popup or ai/config.local.js, or press Demo Mode.',
       tone: 'error'
     });
-    return { ok: false, error: 'No API key saved. Paste it in the popup first (Demo Mode works without one).' };
+    return { ok: false, error: 'No API key. Paste it in the popup or hardcode it in ai/config.local.js (copy ai/config.local.example.js). Demo Mode works without one.' };
   }
 
   // Token budget guard (advisory, client-side): stop before calling the LLM.
