@@ -3,8 +3,9 @@
 **Turn any lecture slide into a chalk talk.** ChalkOverlay screenshots the visible tab, asks a Vision LLM to explain it, then draws **chalk-style annotations on a canvas over the page** and **speaks each step aloud** — like a tutor at the blackboard.
 
 - **Zero build** — vanilla JS, no bundler, no npm, no framework, no CDN scripts. Clone → `chrome://extensions` → *Load unpacked* → done.
-- **Manifest V3, minimal permissions** — `activeTab`, `scripting`, `storage`. Nothing broad, nothing remote.
-- **1-click Demo Mode** — hardcoded lesson, no API key, so the whole renderer can be seen immediately.
+- **Manifest V3, minimal permissions** — `activeTab`, `scripting`, `storage` only: judges get **zero scary install warnings**. Triggering the toolbar icon or the shortcut grants temporary `activeTab` for `captureVisibleTab` + content-script injection.
+- **Alt+Shift+E** — explains the current slide without even opening the popup.
+- **1-click Demo Mode** — top button in the popup, no API key, so the whole renderer can be seen immediately.
 
 ## Install (60 seconds)
 
@@ -17,9 +18,9 @@
 
 | Control | Effect |
 |---|---|
-| **Explain Slide** (popup) | Saves your key → captures the tab → Vision LLM → chalk + voice overlay |
-| **Demo Mode** (popup) | Same renderer, hardcoded lesson from `ai/demo-lesson.js` — no key needed |
-| ⏮ / ⏸ / ⏭ / ✕ (pill) | Step through the lesson; **Esc** also closes |
+| **Explain This Slide** (popup, or **Alt+Shift+E** anywhere) | Saves your key → `captureVisibleTab` → Vision LLM → chalk + voice overlay |
+| **Run Demo Mode** (popup, top button) | Same renderer, hardcoded lesson from `ai/demo-lesson.js` — no key needed |
+| ⏸ / ↺ / ✕ (pill) | **Pause** · **Replay** · **Clear**; **Esc** also clears |
 
 The API key lives in `chrome.storage.local` on your machine only.
 
@@ -30,7 +31,7 @@ chalk-overlay/
 ├── manifest.json          # MV3 config (permissions: activeTab, scripting, storage)
 ├── background.js          # Service worker: captureVisibleTab + LLM fetch
 ├── content.js             # Injected canvas overlay, animations, TTS queue
-├── overlay.css            # Scoped styles for the floating control/subtitle pill
+├── overlay.css            # Shadow-DOM styles for the floating control/subtitle pill
 ├── popup/
 │   ├── popup.html         # API key input, "Explain Slide", and "Demo Mode" buttons
 │   └── popup.js           # Saves key to chrome.storage.local & triggers background.js
@@ -41,7 +42,7 @@ chalk-overlay/
 └── README.md              # this file — includes the steps[] contract
 ```
 
-`content.js` + `overlay.css` are **not** declared in the manifest: `background.js` injects them on demand with `chrome.scripting` — that is exactly what `activeTab` + `scripting` are for, and it keeps install-time permissions warning-free.
+`content.js` is **not** declared in the manifest: `background.js` injects it on demand with `chrome.scripting.executeScript` — that is exactly what `activeTab` + `scripting` are for, and it keeps install-time permissions warning-free. `overlay.css` is listed in `web_accessible_resources` (no permission warning either) so the content script can fetch it and inject it into the overlay's **Shadow DOM**: the pill and canvas render inside a shadow root under an inline-styled host (`position:fixed; inset:0; z-index:2147483647; pointer-events:none`), so host-site CSS (Google Slides, YouTube, aggressive resets) can never break the UI, while the pill opts back into `pointer-events:auto`.
 
 ## The `steps[]` contract (v1)
 
@@ -85,6 +86,7 @@ Optional on every op: `color` (hex, default `#ffffff`) and `w` (stroke-width mul
 | direction | message | payload |
 |---|---|---|
 | popup → background | `EXPLAIN_SLIDE` / `DEMO_MODE` | `{ type }` → reply `{ ok, stepCount, title?, error? }` |
+| keyboard → background | `commands` (`Alt+Shift+E`) | fires the same pipeline as `EXPLAIN_SLIDE`, no popup needed |
 | background → tab | `SHOW_STATUS` | `{ type, text, tone?: 'error' }` — "Reading the slide…", errors |
 | background → tab | `RENDER_STEPS` | `{ type, lesson, source: 'live' \| 'demo' }` |
 | background → tab | `HIDE_OVERLAY` | `{ type }` — clears any running overlay |

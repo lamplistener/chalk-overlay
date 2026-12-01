@@ -1,14 +1,8 @@
 /* ChalkOverlay — styles for the injected overlay.
-   Injected as overlay.css via chrome.scripting.insertCSS.
-   Everything is scoped under #chalk-overlay-root so nothing leaks into the page. */
-
-#chalk-overlay-root {
-  position: fixed;
-  inset: 0;
-  z-index: 2147483647;
-  pointer-events: none;
-  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-}
+   Loaded BY content.js into the overlay's Shadow DOM (fetched from the
+   extension's web_accessible_resources), so host-site CSS (Google Slides,
+   YouTube, aggressive resets) can never touch these rules.
+   The host element itself (#chalk-overlay-root) is styled inline by content.js. */
 
 #chalk-overlay-canvas {
   position: absolute;
@@ -35,18 +29,18 @@
   box-shadow: 0 10px 34px rgba(0, 0, 0, 0.5);
   color: #f3f6f2;
   animation: chalk-pop-in 220ms ease-out;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 
-#chalk-overlay-root .chalk-controls,
-#chalk-overlay-root .chalk-meta {
+.chalk-controls,
+.chalk-meta {
   display: flex;
   align-items: center;
   gap: 6px;
   flex: 0 0 auto;
 }
 
-#chalk-overlay-root .chalk-controls button,
-#chalk-overlay-root .chalk-meta button {
+.chalk-controls button {
   width: 30px;
   height: 30px;
   padding: 0;
@@ -62,7 +56,7 @@
   cursor: pointer;
 }
 
-#chalk-overlay-root button:hover {
+.chalk-controls button:hover {
   background: rgba(255, 255, 255, 0.16);
 }
 

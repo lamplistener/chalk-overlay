@@ -5,6 +5,13 @@
 //
 // Owns: full-viewport canvas overlay, chalk-style animated drawing, the
 // floating control/subtitle pill, and the TTS queue.
+//
+// Overlay isolation: everything renders inside a Shadow DOM attached to a host
+// div styled inline (fixed, inset:0, z-index 2147483647, pointer-events:none),
+// so host-site CSS (Google Slides, YouTube, resets) can never break the UI.
+// overlay.css is fetched from the extension's web_accessible_resources and
+// injected INTO the shadow root.
+//
 // Wire messages handled: SHOW_STATUS | RENDER_STEPS | HIDE_OVERLAY (README.md).
 
 (() => {
@@ -15,6 +22,16 @@
   const CHALK_FONT = '"Segoe Print", "Bradley Hand", "Comic Sans MS", "Chalkboard SE", cursive';
   const GHOST_ALPHA = 0.26; // faded marks left by previous steps
 
+  // Minimal styles so the overlay still works if the overlay.css fetch fails.
+  const FALLBACK_CSS = [
+    '#chalk-overlay-canvas{position:absolute;inset:0;pointer-events:none}',
+    '#chalk-overlay-pill{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);',
+    'display:flex;gap:8px;align-items:center;padding:8px 12px;border-radius:12px;',
+    'background:rgba(13,21,17,.93);border:1px solid rgba(255,255,255,.25);color:#fff;',
+    'font:14px system-ui,sans-serif;pointer-events:auto}',
+    '#chalk-overlay-pill button{margin:0 2px;padding:4px 8px;cursor:pointer}'
+  ].join('');
+
   const state = {
     lesson: null, source: 'live', i: 0, playing: false, finished: false,
     startedAt: 0, pausedAt: 0,
@@ -22,10 +39,20 @@
     ops: [], totalDur: 1,
     animDone: false, speechDone: false, speechStarted: false,
     raf: 0, speechTimer: 0, statusTimer: 0, resizeBound: false,
-    root: null, canvas: null, ctx: null, pillEl: null,
-    sayEl: null, countEl: null, toggleBtn: null,
-    w: 0, h: 0
+    root: null, shadow: null, styleEl: null, canvas: null, ctx: null, pillEl: null,
+    sayEl: null, countEl: null, pauseBtn: null,
+    cssText: '', w: 0, h: 0
   };
+
+  // Preload the real overlay.css (web_accessible_resource) into the Shadow DOM.
+  // If it lands after the overlay was already built with the fallback, swap it in.
+  fetch(chrome.runtime.getURL('overlay.css'))
+    .then((response) => (response && response.ok ? response.text() : ''))
+    .then((text) => {
+      state.cssText = text || FALLBACK_CSS;
+      if (state.styleEl) state.styleEl.textContent = state.cssText;
+    })
+    .catch(() => { state.cssText = state.cssText || FALLBACK_CSS; });
 
   /* ================= deterministic chalk jitter (stable across frames) ================= */
 
@@ -347,7 +374,7 @@
   function setPlaying(play) {
     if (play === state.playing) return;
     state.playing = play;
-    state.toggleBtn.textContent = play ? '⏸' : '▶';
+    state.pauseBtn.textContent = play ? '⏸' : '▶';
     if (play) {
       state.startedAt = performance.now() - state.pausedAt;
       if (!state.speechStarted) speakCurrent();
@@ -361,7 +388,7 @@
     }
   }
 
-  /* ================= DOM (built programmatically — CSP-proof, no innerHTML) ================= */
+  /* ================= Shadow DOM (host-site CSS can never touch this) ================= */
 
   function el(tag, className, id) {
     const node = document.createElement(tag);
@@ -372,19 +399,35 @@
 
   function buildDom() {
     if (state.root) return;
+    // Host: inline styles only, so no stylesheet on the page can override it.
     state.root = el('div', null, ROOT_ID);
+    state.root.style.cssText =
+      'position:fixed;inset:0;z-index:2147483647;pointer-events:none;';
+    state.shadow = state.root.attachShadow({ mode: 'open' });
+
+    state.styleEl = document.createElement('style');
+    state.styleEl.textContent = state.cssText || FALLBACK_CSS;
+
     state.canvas = el('canvas', null, 'chalk-overlay-canvas');
+    state.canvas.style.cssText =
+      'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;';
 
+    // The floating pill: Pause / Replay / Clear + subtitle + step counter.
     state.pillEl = el('div', null, 'chalk-overlay-pill');
-
     const controls = el('div', 'chalk-controls');
-    const prev = el('button');
-    prev.dataset.act = 'prev'; prev.title = 'Previous step'; prev.textContent = '⏮';
-    state.toggleBtn = el('button');
-    state.toggleBtn.dataset.act = 'toggle'; state.toggleBtn.title = 'Play / pause'; state.toggleBtn.textContent = '▶';
-    const next = el('button');
-    next.dataset.act = 'next'; next.title = 'Next step'; next.textContent = '⏭';
-    controls.append(prev, state.toggleBtn, next);
+    state.pauseBtn = el('button');
+    state.pauseBtn.dataset.act = 'pause';
+    state.pauseBtn.title = 'Pause / resume';
+    state.pauseBtn.textContent = '⏸';
+    const replayBtn = el('button');
+    replayBtn.dataset.act = 'replay';
+    replayBtn.title = 'Replay from the first step';
+    replayBtn.textContent = '↺';
+    const clearBtn = el('button');
+    clearBtn.dataset.act = 'clear';
+    clearBtn.title = 'Clear the overlay (Esc)';
+    clearBtn.textContent = '✕';
+    controls.append(state.pauseBtn, replayBtn, clearBtn);
 
     state.sayEl = el('div', null, 'chalk-overlay-say');
     state.sayEl.textContent = '…';
@@ -392,15 +435,13 @@
     const meta = el('div', 'chalk-meta');
     state.countEl = el('span', null, 'chalk-overlay-count');
     state.countEl.textContent = '–/–';
-    const close = el('button');
-    close.dataset.act = 'close'; close.title = 'Close overlay (Esc)'; close.textContent = '✕';
-    meta.append(state.countEl, close);
+    meta.append(state.countEl);
 
     state.pillEl.append(controls, state.sayEl, meta);
-    state.root.append(state.canvas, state.pillEl);
+    state.shadow.append(state.styleEl, state.canvas, state.pillEl);
     document.documentElement.appendChild(state.root);
 
-    state.root.addEventListener('click', (event) => {
+    state.pillEl.addEventListener('click', (event) => {
       const target = event.target;
       let action = null;
       if (target && target.dataset && target.dataset.act) action = target.dataset.act;
@@ -408,20 +449,17 @@
         const hit = target.closest('[data-act]');
         if (hit && hit.dataset) action = hit.dataset.act;
       }
-      if (!action) return;
-      if (action === 'close') closeOverlay();
-      else if (action === 'prev') gotoStep(state.i > 0 ? state.i - 1 : 0);
-      else if (action === 'next') {
-        if (state.lesson && state.i < state.lesson.steps.length - 1) gotoStep(state.i + 1);
-        else { state.finished = true; setPlaying(false); }
-      } else if (action === 'toggle') {
-        if (!state.playing && state.finished) {
+      if (!action || !state.lesson) return;
+      if (action === 'clear') {
+        closeOverlay();
+      } else if (action === 'pause') {
+        setPlaying(!state.playing);
+      } else if (action === 'replay') {
+        if (!state.playing) {
           state.playing = true;
-          state.toggleBtn.textContent = '⏸';
-          gotoStep(0); // replay from step 1, animating from the first stroke
-        } else {
-          setPlaying(!state.playing);
+          state.pauseBtn.textContent = '⏸';
         }
+        gotoStep(0); // replay from step 1, animating from the first stroke
       }
     });
 
@@ -469,7 +507,7 @@
     resize();
     setPillMode('player');
     state.playing = true;
-    state.toggleBtn.textContent = '⏸';
+    state.pauseBtn.textContent = '⏸';
     gotoStep(0); // fresh lesson: the playing branch animates from the first stroke
   }
 
@@ -491,8 +529,8 @@
     clearTimeout(state.statusTimer);
     try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (_e) {}
     if (state.root) state.root.remove();
-    state.root = state.canvas = state.ctx = state.pillEl = null;
-    state.sayEl = state.countEl = state.toggleBtn = null;
+    state.root = state.shadow = state.styleEl = state.canvas = state.ctx = state.pillEl = null;
+    state.sayEl = state.countEl = state.pauseBtn = null;
     state.lesson = null;
     state.cache = [];
     state.ops = [];

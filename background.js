@@ -1,8 +1,9 @@
 // ChalkOverlay — MV3 service worker (native ES module, zero-build).
 //
 // Pipeline (the steps[] contract is documented in README.md):
-//   popup "Explain Slide" -> EXPLAIN_SLIDE -> captureVisibleTab -> Vision LLM -> parseSteps
-//   popup "Demo Mode"     -> DEMO_MODE     -> ai/demo-lesson.js (hardcoded steps)
+//   popup "Explain This Slide" (or the Alt+Shift+E command)
+//                          -> EXPLAIN_SLIDE -> captureVisibleTab -> Vision LLM -> parseSteps
+//   popup "Run Demo Mode" -> DEMO_MODE      -> ai/demo-lesson.js (hardcoded steps)
 //   both                  -> inject content.js + overlay.css into the active tab
 //                         -> SHOW_STATUS / RENDER_STEPS messages to the tab
 //
@@ -12,13 +13,12 @@
 import { callVisionLLM, parseSteps } from './ai/api.js';
 import { DEMO_STEPS } from './ai/demo-lesson.js';
 
-const SCRIPT_FILES = ['content.js'];
-const CSS_FILES = ['overlay.css'];
+const SCRIPT_FILES = ['content.js']; // overlay.css is fetched by content.js into its Shadow DOM
 
 /* ---------- helpers ---------- */
 
 async function getActiveTab() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   return tab;
 }
 
@@ -26,7 +26,6 @@ async function getActiveTab() {
 async function injectOverlay(tabId) {
   try {
     await chrome.scripting.executeScript({ target: { tabId }, files: SCRIPT_FILES });
-    await chrome.scripting.insertCSS({ target: { tabId }, files: CSS_FILES });
   } catch (err) {
     const msg = String((err && err.message) || err);
     if (/cannot access|Cannot access|not supported|chrome:|edge:|devtools/i.test(msg)) {
@@ -87,7 +86,7 @@ async function explainLiveSlide() {
 
   let dataUrl;
   try {
-    dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 85 });
+    dataUrl = await chrome.tabs.captureVisibleTab(null, { format: 'jpeg', quality: 80 });
   } catch (err) {
     await postToTab(tab.id, {
       type: 'SHOW_STATUS',
@@ -100,9 +99,18 @@ async function explainLiveSlide() {
 
   await postToTab(tab.id, { type: 'SHOW_STATUS', text: '🧠 AI tutor is thinking…' });
 
-  const raw = await callVisionLLM({ apiKey, baseUrl, model, imageBase64 });
-  const parsed = parseSteps(raw);
-  if (!parsed.ok) throw new Error(parsed.error);
+  let parsed;
+  try {
+    const raw = await callVisionLLM({ apiKey, baseUrl, model, imageBase64 });
+    parsed = parseSteps(raw);
+  } catch (err) {
+    await postToTab(tab.id, { type: 'SHOW_STATUS', text: '⚠ ' + ((err && err.message) || err), tone: 'error' });
+    throw err;
+  }
+  if (!parsed.ok) {
+    await postToTab(tab.id, { type: 'SHOW_STATUS', text: '⚠ ' + parsed.error, tone: 'error' });
+    throw new Error(parsed.error);
+  }
 
   await postToTab(tab.id, { type: 'RENDER_STEPS', lesson: parsed.lesson, source: 'live' });
   return { ok: true, stepCount: parsed.lesson.steps.length, title: parsed.lesson.title };
@@ -133,4 +141,13 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     }
   })();
   return true; // keep the message channel open for the async sendResponse
+});
+
+// Alt+Shift+E — the keyboard shortcut path. Just like opening the popup,
+// firing a command grants temporary activeTab permission on the current tab.
+chrome.commands.onCommand.addListener((command) => {
+  if (command !== 'explain-slide') return;
+  explainLiveSlide().catch((err) => {
+    console.error('[ChalkOverlay] explain-slide command failed:', (err && err.message) || err);
+  });
 });

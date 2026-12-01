@@ -38,21 +38,23 @@
     #status { margin-top: 10px; font-size: 12px; min-height: 16px; }
     #status.ok { color: #7ce2a4; }
     #status.err { color: #ff9c9c; }
-    .hint { font-size: 11px; opacity: .55; margin-top: 10px; }
+    .hint { font-size: 11px; opacity: .55; margin-top: 4px; }
   </style>
 </head>
 <body>
   <h1><span class="dot"></span>ChalkOverlay</h1>
 
+  <button id="demo" class="primary">Run Demo Mode</button>
+  <div class="hint">1-click, no API key — plays a built-in chalk lesson on the current tab.</div>
+
   <label for="key">Vision LLM API key</label>
   <input id="key" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false" />
   <div class="key-state" id="key-state">OpenAI-compatible key, stored locally.</div>
 
-  <button id="explain" class="primary">Explain Slide</button>
-  <button id="demo">Demo Mode (no key)</button>
+  <button id="explain">Explain This Slide</button>
+  <div class="hint">Shortcut: <b>Alt+Shift+E</b> works without opening the popup.</div>
 
   <div id="status"></div>
-  <div class="hint">The chalk overlay + voice appear on the current tab. Demo Mode needs no key.</div>
 
   <script src="popup.js"></script>
 </body>
