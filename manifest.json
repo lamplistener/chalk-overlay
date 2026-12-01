@@ -30,7 +30,7 @@
   },
   "web_accessible_resources": [
     {
-      "resources": ["overlay.css"],
+      "resources": ["overlay.css", "audio/*.mp3"],
       "matches": ["<all_urls>"]
     }
   ]

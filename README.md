@@ -32,6 +32,8 @@ chalk-overlay/
 ├── background.js          # Service worker: captureVisibleTab + LLM fetch
 ├── content.js             # Injected canvas overlay, animations, TTS queue
 ├── overlay.css            # Shadow-DOM styles for the floating control/subtitle pill
+├── audio/                 # demo-step-N.mp3 — pre-rendered Demo Mode voice clips
+│                            (spoken by ilmu-tts-v2.1; plain assets, no key inside)
 ├── popup/
 │   ├── popup.html         # API key input, "Explain Slide", and "Demo Mode" buttons
 │   └── popup.js           # Saves key to chrome.storage.local & triggers background.js

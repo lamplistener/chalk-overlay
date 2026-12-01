@@ -37,8 +37,9 @@
     startedAt: 0, pausedAt: 0,
     cache: [],   // prepared draw ops per step (recomputed on resize)
     ops: [], totalDur: 1,
-    animDone: false, speechDone: false, speechStarted: false,
+    animDone: false, speechDone: false, speechStarted: false, audioActive: false,
     raf: 0, speechTimer: 0, statusTimer: 0, resizeBound: false,
+    audio: [], audioEl: null,
     root: null, shadow: null, styleEl: null, canvas: null, ctx: null, pillEl: null,
     sayEl: null, countEl: null, pauseBtn: null,
     cssText: '', w: 0, h: 0
@@ -315,21 +316,84 @@
 
   /* ================= TTS queue ================= */
 
+  // Demo Mode ships pre-rendered voice clips as extension assets
+  // (audio/demo-step-N.mp3, generated with ilmu-tts-v2.1) so the demo speaks
+  // with a natural voice with no network call, no CORS and no API key. Live
+  // lessons — and any step whose clip is missing or blocked — fall back to
+  // the browser's speechSynthesis exactly as before.
+  function preloadAudio() {
+    state.audio = new Array(state.lesson.steps.length).fill(null);
+    if (state.source !== 'demo') return Promise.resolve();
+    const jobs = state.lesson.steps.map((_step, i) =>
+      fetch(chrome.runtime.getURL('audio/demo-step-' + (i + 1) + '.mp3'))
+        .then((response) => (response && response.ok ? response.blob() : null))
+        .then((blob) => { if (blob) state.audio[i] = URL.createObjectURL(blob); })
+        .catch(() => { /* missing clip -> browser voice for this step */ })
+    );
+    return Promise.all(jobs);
+  }
+
+  function stopAudio() {
+    const audio = state.audioEl;
+    if (!audio) return;
+    audio.onended = audio.onerror = null;
+    try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (_e) {}
+  }
+
+  function releaseAudio() {
+    stopAudio();
+    for (const url of state.audio) { if (url) URL.revokeObjectURL(url); }
+    state.audio = [];
+  }
+
   function speakCurrent() {
     clearTimeout(state.speechTimer);
+    stopAudio();
     const step = state.lesson && state.lesson.steps[state.i];
     state.speechStarted = true;
-    state.speechDone = !step || !step.say || !('speechSynthesis' in window);
+    const clip = state.audio && state.audio[state.i];
+    state.speechDone = !step || !step.say || (!clip && !('speechSynthesis' in window));
     if (state.speechDone) { maybeAdvance(); return; }
     try { window.speechSynthesis.cancel(); } catch (_e) {}
-    const utterance = new SpeechSynthesisUtterance(step.say);
-    utterance.rate = 1.02;
-    utterance.lang = ((typeof navigator !== 'undefined' && navigator.language) || 'en-US');
     const done = () => {
       state.speechDone = true;
       state.speechTimer = 0;
       maybeAdvance();
     };
+    state.audioActive = !!clip;
+    if (clip) speakViaClip(clip, step, done);
+    else speakViaBrowser(step, done);
+  }
+
+  function speakViaClip(clip, step, done) {
+    let audio = state.audioEl;
+    if (!audio) audio = state.audioEl = new Audio();
+    audio.onended = done;
+    // Dead clip or autoplay blocked -> degrade gracefully to the browser voice.
+    audio.onerror = () => { audio.onerror = null; speakViaBrowser(step, done); };
+    audio.src = clip;
+    try { audio.currentTime = 0; } catch (_e) {}
+    // Safety net: never hang a step if no event fires (tab hidden, codec stall).
+    state.speechTimer = setTimeout(() => {
+      audio.onended = audio.onerror = null;
+      done();
+    }, step.say.length * 90 + 8000);
+    const playing = audio.play();
+    if (playing && playing.catch) {
+      playing.catch(() => {
+        if (state.audioActive) {
+          clearTimeout(state.speechTimer);
+          speakViaBrowser(step, done);
+        }
+      });
+    }
+  }
+
+  function speakViaBrowser(step, done) {
+    state.audioActive = false;
+    const utterance = new SpeechSynthesisUtterance(step.say);
+    utterance.rate = 1.02;
+    utterance.lang = ((typeof navigator !== 'undefined' && navigator.language) || 'en-US');
     utterance.onend = done;
     utterance.onerror = done;
     // Fallback: some Chrome versions never fire onend (e.g. tab hidden).
@@ -378,11 +442,18 @@
     if (play) {
       state.startedAt = performance.now() - state.pausedAt;
       if (!state.speechStarted) speakCurrent();
-      else { try { window.speechSynthesis.resume(); } catch (_e) {} }
+      else if (state.audioActive && state.audioEl) {
+        const resuming = state.audioEl.play();
+        if (resuming && resuming.catch) resuming.catch(() => {});
+      } else { try { window.speechSynthesis.resume(); } catch (_e) {} }
       ensureRaf();
     } else {
       state.pausedAt = Math.min(state.totalDur, performance.now() - state.startedAt);
-      try { if (state.speechStarted && !state.speechDone) window.speechSynthesis.pause(); } catch (_e) {}
+      if (state.audioActive && state.audioEl) {
+        try { state.audioEl.pause(); } catch (_e) {}
+      } else {
+        try { if (state.speechStarted && !state.speechDone) window.speechSynthesis.pause(); } catch (_e) {}
+      }
       if (state.raf) { window.cancelAnimationFrame(state.raf); state.raf = 0; }
       render(performance.now());
     }
@@ -508,7 +579,10 @@
     setPillMode('player');
     state.playing = true;
     state.pauseBtn.textContent = '⏸';
-    gotoStep(0); // fresh lesson: the playing branch animates from the first stroke
+    // Demo clips load from local disk (a few hundred ms at most); live lessons
+    // resolve immediately, so their start timing is unchanged.
+    releaseAudio();
+    preloadAudio().then(() => { if (state.lesson) gotoStep(0); });
   }
 
   function showStatus(message) {
@@ -528,6 +602,8 @@
     clearTimeout(state.speechTimer);
     clearTimeout(state.statusTimer);
     try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (_e) {}
+    releaseAudio();
+    state.audioActive = false;
     if (state.root) state.root.remove();
     state.root = state.shadow = state.styleEl = state.canvas = state.ctx = state.pillEl = null;
     state.sayEl = state.countEl = state.pauseBtn = null;
