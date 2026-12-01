@@ -23,6 +23,10 @@ const SYSTEM_PROMPT = [
 
 const USER_PROMPT = 'Explain this slide as a ChalkOverlay lesson. JSON only.';
 
+// Per-user token budget: an advisory, client-side guard (real enforcement
+// belongs in the provider's dashboard). 100M tokens by default.
+export const TOKEN_BUDGET_LIMIT = 100_000_000;
+
 /**
  * Calls an OpenAI-compatible /chat/completions endpoint with the screenshot.
  * Returns the raw assistant text — parse it with parseSteps().
@@ -61,7 +65,20 @@ export async function callVisionLLM({ apiKey, baseUrl, model, imageBase64 }) {
   if (typeof content !== 'string' || !content.trim()) {
     throw new Error('LLM endpoint returned no message content.');
   }
-  return content;
+  // Token accounting: prefer the endpoint's usage object; fall back to a
+  // text-only estimate (image tokens are billed differently per provider).
+  const usage = data && data.usage;
+  return {
+    text: content,
+    usage: {
+      promptTokens: Number.isFinite(usage && usage.prompt_tokens)
+        ? usage.prompt_tokens
+        : Math.ceil((SYSTEM_PROMPT.length + USER_PROMPT.length) / 4),
+      completionTokens: Number.isFinite(usage && usage.completion_tokens)
+        ? usage.completion_tokens
+        : Math.ceil(content.length / 4)
+    }
+  };
 }
 
 const KNOWN_TYPES = new Set(['circle', 'rect', 'arrow', 'line', 'underline', 'text']);

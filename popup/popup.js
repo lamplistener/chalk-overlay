@@ -4,35 +4,54 @@
 
 const keyInput = document.getElementById('key');
 const baseUrlInput = document.getElementById('baseurl');
+const modelInput = document.getElementById('model');
 const keyState = document.getElementById('key-state');
 const explainBtn = document.getElementById('explain');
 const demoBtn = document.getElementById('demo');
 const statusEl = document.getElementById('status');
+const budgetEl = document.getElementById('budget');
+
+const TOKEN_LIMIT = 100_000_000; // keep in sync with TOKEN_BUDGET_LIMIT in ai/api.js
+
+function fmtTokens(n) {
+  if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+  if (n >= 1e3) return (n / 1e3).toFixed(0) + 'K';
+  return String(Math.max(0, Math.round(n)));
+}
+
+function showBudget(tokensUsed) {
+  const used = Math.max(0, Number(tokensUsed) || 0);
+  budgetEl.textContent = 'Token budget: ' + fmtTokens(Math.max(0, TOKEN_LIMIT - used)) + ' left of ' + fmtTokens(TOKEN_LIMIT);
+}
 
 init();
 
 async function init() {
-  const { apiKey, baseUrl } = await chrome.storage.local.get(['apiKey', 'baseUrl']);
+  const { apiKey, baseUrl, model, tokensUsed } = await chrome.storage.local.get(['apiKey', 'baseUrl', 'model', 'tokensUsed']);
   if (apiKey) {
     keyInput.value = apiKey;
     keyState.textContent = '✓ Key saved locally (chrome.storage.local).';
   }
   if (baseUrl) baseUrlInput.value = baseUrl;
-  keyInput.addEventListener('change', saveKey);
-  baseUrlInput.addEventListener('change', saveKey);
+  if (model) modelInput.value = model;
+  showBudget(tokensUsed);
+  keyInput.addEventListener('change', saveSettings);
+  baseUrlInput.addEventListener('change', saveSettings);
+  modelInput.addEventListener('change', saveSettings);
   explainBtn.addEventListener('click', () => run('EXPLAIN_SLIDE', explainBtn));
   demoBtn.addEventListener('click', () => run('DEMO_MODE', demoBtn));
 }
 
-async function saveKey() {
+async function saveSettings() {
   const apiKey = keyInput.value.trim();
   const baseUrl = baseUrlInput.value.trim().replace(/\/+$/, '');
-  await chrome.storage.local.set({ apiKey, baseUrl });
+  const model = modelInput.value.trim();
+  await chrome.storage.local.set({ apiKey, baseUrl, model });
   keyState.textContent = apiKey ? '✓ Key saved locally (chrome.storage.local).' : 'Key cleared.';
 }
 
 async function run(type, button) {
-  await saveKey();
+  await saveSettings();
   button.disabled = true;
   statusEl.className = '';
   statusEl.textContent = type === 'EXPLAIN_SLIDE' ? 'Analyzing the slide…' : 'Starting demo…';
@@ -42,6 +61,7 @@ async function run(type, button) {
     if (reply.ok) {
       statusEl.className = 'ok';
       statusEl.textContent = '✓ ' + (reply.stepCount || 0) + ' steps on the page — watch the tab!';
+      if (typeof reply.tokensUsed === 'number') showBudget(reply.tokensUsed);
     } else {
       statusEl.className = 'err';
       statusEl.textContent = '⚠ ' + reply.error;

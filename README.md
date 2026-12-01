@@ -99,8 +99,12 @@ Optional on every op: `color` (hex, default `#ffffff`) and `w` (stroke-width mul
 
 ## Custom endpoint (optional)
 
-The popup has an **API base URL** field next to the key — both save to `chrome.storage.local`. Leave it empty for OpenAI (`gpt-4o-mini`, `https://api.openai.com/v1`); any OpenAI-compatible vision endpoint works:
+The popup has **API base URL** and **Model** fields next to the key — all saved to `chrome.storage.local` on your machine only, never committed to the repo. Leave them empty for OpenAI (`gpt-4o-mini`, `https://api.openai.com/v1`); any OpenAI-compatible vision endpoint works:
 
 ```js
 await chrome.storage.local.set({ apiKey: '…', baseUrl: 'https://your-relay/v1', model: 'your-vision-model' });
 ```
+
+## Token budget (100M per user)
+
+Live explanations stop once ~100M tokens have been used (advisory, client-side guard — hard caps belong in your provider's dashboard). The popup shows the remaining budget; reset it with `chrome.storage.local.set({ tokensUsed: 0 })` or change `TOKEN_BUDGET_LIMIT` in `ai/api.js`. Demo Mode never spends tokens.

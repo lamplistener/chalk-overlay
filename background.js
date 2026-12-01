@@ -10,7 +10,7 @@
 // Architecture rule: the service worker never touches the DOM; content.js never
 // calls the LLM. They only talk through the wire messages in README.md.
 
-import { callVisionLLM, parseSteps } from './ai/api.js';
+import { callVisionLLM, parseSteps, TOKEN_BUDGET_LIMIT } from './ai/api.js';
 import { DEMO_STEPS } from './ai/demo-lesson.js';
 
 const SCRIPT_FILES = ['content.js']; // overlay.css is fetched by content.js into its Shadow DOM
@@ -80,6 +80,18 @@ async function explainLiveSlide() {
     return { ok: false, error: 'No API key saved. Paste it in the popup first (Demo Mode works without one).' };
   }
 
+  // Token budget guard (advisory, client-side): stop before calling the LLM.
+  const { tokensUsed = 0 } = await chrome.storage.local.get('tokensUsed');
+  if (Number(tokensUsed) >= TOKEN_BUDGET_LIMIT) {
+    await injectOverlay(tab.id);
+    await postToTab(tab.id, {
+      type: 'SHOW_STATUS',
+      text: '⚠ Token budget reached (100M per user). Demo Mode still works.',
+      tone: 'error'
+    });
+    return { ok: false, error: 'Token budget of 100M reached (TOKEN_BUDGET_LIMIT in ai/api.js). Demo Mode still works without the LLM.' };
+  }
+
   await injectOverlay(tab.id);
   await postToTab(tab.id, { type: 'HIDE_OVERLAY' });
   await postToTab(tab.id, { type: 'SHOW_STATUS', text: '📸 Reading the slide…' });
@@ -100,9 +112,11 @@ async function explainLiveSlide() {
   await postToTab(tab.id, { type: 'SHOW_STATUS', text: '🧠 AI tutor is thinking…' });
 
   let parsed;
+  let usage = { promptTokens: 0, completionTokens: 0 };
   try {
-    const raw = await callVisionLLM({ apiKey, baseUrl, model, imageBase64 });
-    parsed = parseSteps(raw);
+    const result = await callVisionLLM({ apiKey, baseUrl, model, imageBase64 });
+    usage = result.usage;
+    parsed = parseSteps(result.text);
   } catch (err) {
     await postToTab(tab.id, { type: 'SHOW_STATUS', text: '⚠ ' + ((err && err.message) || err), tone: 'error' });
     throw err;
@@ -113,7 +127,9 @@ async function explainLiveSlide() {
   }
 
   await postToTab(tab.id, { type: 'RENDER_STEPS', lesson: parsed.lesson, source: 'live' });
-  return { ok: true, stepCount: parsed.lesson.steps.length, title: parsed.lesson.title };
+  const usedTotal = Number(tokensUsed) + usage.promptTokens + usage.completionTokens;
+  await chrome.storage.local.set({ tokensUsed: usedTotal });
+  return { ok: true, stepCount: parsed.lesson.steps.length, title: parsed.lesson.title, tokensUsed: usedTotal };
 }
 
 /* ---------- message router (popup -> here -> tab) ---------- */

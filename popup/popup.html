@@ -54,10 +54,14 @@
   <label for="baseurl">API base URL (optional)</label>
   <input id="baseurl" type="text" placeholder="https://api.openai.com/v1" autocomplete="off" spellcheck="false" />
 
+  <label for="model">Model (optional)</label>
+  <input id="model" type="text" placeholder="gpt-4o-mini" autocomplete="off" spellcheck="false" />
+
   <button id="explain">Explain This Slide</button>
   <div class="hint">Shortcut: <b>Alt+Shift+E</b> works without opening the popup.</div>
 
   <div id="status"></div>
+  <div id="budget" class="hint"></div>
 
   <script src="popup.js"></script>
 </body>
