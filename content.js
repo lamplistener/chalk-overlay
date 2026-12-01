@@ -78,10 +78,12 @@
   // Minimal styles so the overlay still works if the overlay.css fetch fails.
   const FALLBACK_CSS = [
     '#chalk-overlay-canvas{position:absolute;inset:0;pointer-events:none}',
-    '#chalk-overlay-pill{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);',
+    '#chalk-overlay-pill{position:absolute;left:16px;bottom:16px;max-width:420px;',
     'display:flex;gap:8px;align-items:center;padding:8px 12px;border-radius:12px;',
     'background:rgba(13,21,17,.93);border:1px solid rgba(255,255,255,.25);color:#fff;',
-    'font:14px system-ui,sans-serif;pointer-events:auto}',
+    'font:13px system-ui,sans-serif;pointer-events:auto}',
+    '#chalk-overlay-say{font-size:12.5px;overflow:hidden;display:-webkit-box;',
+    '-webkit-line-clamp:2;-webkit-box-orient:vertical}',
     '#chalk-overlay-pill button{margin:0 2px;padding:4px 8px;cursor:pointer}'
   ].join('');
 
