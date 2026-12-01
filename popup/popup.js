@@ -3,6 +3,7 @@
 // Wire messages sent: EXPLAIN_SLIDE | DEMO_MODE (see README.md).
 
 const keyInput = document.getElementById('key');
+const baseUrlInput = document.getElementById('baseurl');
 const keyState = document.getElementById('key-state');
 const explainBtn = document.getElementById('explain');
 const demoBtn = document.getElementById('demo');
@@ -11,19 +12,22 @@ const statusEl = document.getElementById('status');
 init();
 
 async function init() {
-  const { apiKey } = await chrome.storage.local.get('apiKey');
+  const { apiKey, baseUrl } = await chrome.storage.local.get(['apiKey', 'baseUrl']);
   if (apiKey) {
     keyInput.value = apiKey;
     keyState.textContent = '✓ Key saved locally (chrome.storage.local).';
   }
+  if (baseUrl) baseUrlInput.value = baseUrl;
   keyInput.addEventListener('change', saveKey);
+  baseUrlInput.addEventListener('change', saveKey);
   explainBtn.addEventListener('click', () => run('EXPLAIN_SLIDE', explainBtn));
   demoBtn.addEventListener('click', () => run('DEMO_MODE', demoBtn));
 }
 
 async function saveKey() {
   const apiKey = keyInput.value.trim();
-  await chrome.storage.local.set({ apiKey });
+  const baseUrl = baseUrlInput.value.trim().replace(/\/+$/, '');
+  await chrome.storage.local.set({ apiKey, baseUrl });
   keyState.textContent = apiKey ? '✓ Key saved locally (chrome.storage.local).' : 'Key cleared.';
 }
 

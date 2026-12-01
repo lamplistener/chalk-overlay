@@ -99,7 +99,7 @@ Optional on every op: `color` (hex, default `#ffffff`) and `w` (stroke-width mul
 
 ## Custom endpoint (optional)
 
-`ai/api.js` defaults to OpenAI (`gpt-4o-mini`, `https://api.openai.com/v1`) but reads optional `baseUrl` / `model` from `chrome.storage.local` — any OpenAI-compatible vision endpoint works:
+The popup has an **API base URL** field next to the key — both save to `chrome.storage.local`. Leave it empty for OpenAI (`gpt-4o-mini`, `https://api.openai.com/v1`); any OpenAI-compatible vision endpoint works:
 
 ```js
 await chrome.storage.local.set({ apiKey: '…', baseUrl: 'https://your-relay/v1', model: 'your-vision-model' });
