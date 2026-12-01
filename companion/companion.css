@@ -1,8 +1,266 @@
 /* ChalkOverlay companion styles (@canvas-overlay-tts-engineer owns this file).
-   Loaded INTO the companion's Shadow DOM (fetched via chrome.runtime.getURL —
-   it is a web_accessible_resource), so host-site CSS can never touch these
-   rules. The host element should be styled inline by companion.js. */
+   Loaded INTO the companion's and the chat sidebar's Shadow DOM (fetched via
+   chrome.runtime.getURL — it is a web_accessible_resource), so host-site CSS
+   can never touch these rules. Host elements are styled inline by their
+   scripts. Palette matches overlay.css: bg rgba(13,21,17,.93), text #f3f6f2,
+   border rgba(255,255,255,.22), accent #7ce2a4, chalk yellow #ffe89a. */
 
-/* TODO(@ui-bot): floating teacher icon, speech bubble, snip overlay, chat
-   sidebar, viz layer. Dark pill palette to match overlay.css:
-   rgba(13,21,17,.93) bg, #f3f6f2 text, rgba(255,255,255,.22) border. */
+/* ================= teacher icon ================= */
+
+.chalk-c-icon {
+  display: block;
+  width: 56px;
+  height: 56px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  object-fit: cover;
+  background: rgba(13, 21, 17, 0.93);
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+  user-select: none;
+  animation: chalk-c-bob 2.6s ease-in-out infinite;
+}
+
+.chalk-c-icon-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+  line-height: 1;
+}
+
+@keyframes chalk-c-bob {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-5px); }
+}
+
+/* lesson over -> icon settles (bob pauses until the next step) */
+:host(.settled) .chalk-c-icon { animation-play-state: paused; }
+
+/* ================= speech bubble ================= */
+
+.chalk-c-bubble {
+  position: absolute;
+  bottom: calc(100% + 14px);
+  left: 50%;
+  transform: translateX(-50%) translateY(6px);
+  width: max-content;
+  max-width: 340px;
+  box-sizing: border-box;
+  padding: 10px 13px;
+  border-radius: 14px;
+  background: rgba(13, 21, 17, 0.93);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  color: #f3f6f2;
+  font: 13.5px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 200ms ease, transform 200ms ease, visibility 200ms;
+}
+
+.chalk-c-bubble.show {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
+}
+
+.chalk-c-bubble.error { border-color: rgba(255, 122, 122, 0.6); }
+
+.chalk-c-bubble-meta {
+  margin-top: 5px;
+  font-size: 11px;
+  letter-spacing: 0.4px;
+  opacity: 0.62;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ================= viz layer (algorithm diagrams) ================= */
+
+.chalk-c-viz {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* ================= snipping mode ================= */
+
+.chalk-c-snip {
+  position: fixed;
+  inset: 0;
+  display: none;
+  pointer-events: auto;
+  cursor: crosshair;
+  background: rgba(2, 10, 7, 0.45);
+  user-select: none;
+}
+
+.chalk-c-snip.active { display: block; }
+
+.chalk-c-snip-sel {
+  position: absolute;
+  display: none;
+  border: 1.5px dashed rgba(124, 226, 164, 0.95);
+  background: rgba(124, 226, 164, 0.08);
+  box-sizing: border-box;
+}
+
+.chalk-c-snip-sel.active { display: block; }
+
+.chalk-c-snip-hint {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: rgba(13, 21, 17, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #f3f6f2;
+  font: 12.5px/1.4 "Segoe UI", system-ui, sans-serif;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* ================= chat sidebar (chat.js shadow root) ================= */
+
+.chalk-chat {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  background: rgba(13, 21, 17, 0.97);
+  border-left: 1px solid rgba(255, 255, 255, 0.22);
+  color: #f3f6f2;
+  font: 14px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif;
+  box-shadow: -12px 0 34px rgba(0, 0, 0, 0.45);
+}
+
+.chalk-chat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+  flex: 0 0 auto;
+}
+
+.chalk-chat-title {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+
+.chalk-chat-close {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.07);
+  color: #f3f6f2;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.chalk-chat-close:hover { background: rgba(255, 255, 255, 0.16); }
+
+.chalk-chat-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.chalk-chat-list::-webkit-scrollbar { width: 8px; }
+.chalk-chat-list::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 4px;
+}
+
+.chalk-chat-msg {
+  max-width: 86%;
+  box-sizing: border-box;
+  padding: 8px 11px;
+  border-radius: 12px;
+  font-size: 13.5px;
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+}
+
+.chalk-chat-msg.user {
+  align-self: flex-end;
+  background: rgba(124, 226, 164, 0.16);
+  border: 1px solid rgba(124, 226, 164, 0.4);
+  border-bottom-right-radius: 4px;
+}
+
+.chalk-chat-msg.assistant {
+  align-self: flex-start;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-bottom-left-radius: 4px;
+}
+
+.chalk-chat-msg.error {
+  align-self: flex-start;
+  color: #ff9c9c;
+  border: 1px solid rgba(255, 122, 122, 0.5);
+  background: rgba(255, 122, 122, 0.08);
+}
+
+.chalk-chat-msg.typing {
+  align-self: flex-start;
+  opacity: 0.6;
+  font-style: italic;
+  background: transparent;
+  border: none;
+}
+
+.chalk-chat-form {
+  display: flex;
+  gap: 8px;
+  padding: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  flex: 0 0 auto;
+}
+
+.chalk-chat-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f3f6f2;
+  font: 13.5px/1.3 "Segoe UI", system-ui, sans-serif;
+  outline: none;
+}
+
+.chalk-chat-input:focus { border-color: rgba(124, 226, 164, 0.7); }
+.chalk-chat-input::placeholder { color: rgba(243, 246, 242, 0.45); }
+
+.chalk-chat-send {
+  flex: 0 0 auto;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(124, 226, 164, 0.5);
+  background: rgba(124, 226, 164, 0.18);
+  color: #7ce2a4;
+  font-size: 13.5px;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.chalk-chat-send:hover { background: rgba(124, 226, 164, 0.3); }
+.chalk-chat-send:disabled { opacity: 0.45; cursor: default; }

@@ -56,7 +56,11 @@
           })
           .catch((err) => { emit('clarifyResult', { error: String((err && err.message) || err) }); });
       }
-    }
+    },
+    // Companion/chat override this to return true while they hold a modal layer
+    // (snip selection, open sidebar) — content.js then leaves Esc to them, so
+    // Esc closes the topmost layer first.
+    holdsEscape: () => false
   };
 
   const ROOT_ID = 'chalk-overlay-root';
@@ -513,9 +517,11 @@
   function buildDom() {
     if (state.root) return;
     // Host: inline styles only, so no stylesheet on the page can override it.
+    // z 2147483646: one below the companion host (2147483647) — the teacher and
+    // its viz layer stay above the chalk marks deterministically, no re-append.
     state.root = el('div', null, ROOT_ID);
     state.root.style.cssText =
-      'position:fixed;inset:0;z-index:2147483647;pointer-events:none;';
+      'position:fixed;inset:0;z-index:2147483646;pointer-events:none;';
     state.shadow = state.root.attachShadow({ mode: 'open' });
 
     state.styleEl = document.createElement('style');
@@ -582,7 +588,12 @@
         if (state.root) { resize(); render(performance.now()); }
       });
       document.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape' && state.root) closeOverlay();
+        if (event.key === 'Escape' && state.root) {
+          // Topmost-first: the companion's snip layer / chat sidebar consumes
+          // Esc while it holds a modal layer.
+          if (window.ChalkOverlay.holdsEscape && window.ChalkOverlay.holdsEscape()) return;
+          closeOverlay();
+        }
       }, true);
     }
   }
