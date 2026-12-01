@@ -241,6 +241,12 @@
     state.host.addEventListener('pointermove', (event) => {
       const drag = state.drag;
       if (!drag) return;
+      if (event.buttons === 0) {
+        // hover with no button down can never drag — also clears any state
+        // left dangling by a cancelled gesture
+        state.drag = null;
+        return;
+      }
       if (!drag.active) {
         const dx = event.clientX - drag.startX;
         const dy = event.clientY - drag.startY;
@@ -255,6 +261,11 @@
       state.pos.y = clampNum(event.clientY - ICON / 2, 8, Math.max(8, h - ICON - 8));
       state.host.style.left = Math.round(state.pos.x) + 'px';
       state.host.style.top = Math.round(state.pos.y) + 'px';
+    });
+    state.host.addEventListener('pointercancel', () => {
+      // the browser took the gesture over (scroll, touch pan): end the drag
+      // cleanly — no snap, no idle-corner change, teacher stays where he is
+      state.drag = null;
     });
     state.host.addEventListener('pointerup', () => {
       const drag = state.drag;
@@ -1059,6 +1070,13 @@
 
   function onClick(event) {
     try {
+      if (state.suppressClick) {
+        // the click synthesized right after a drag: swallow it so the drag
+        // never opens/closes the chat
+        state.suppressClick = false;
+        clearTimeout(state.clickTimer);
+        return;
+      }
       if (state.snipActive) return; // snip layer owns input while active
       if (event.detail === 2) {
         clearTimeout(state.clickTimer);
@@ -1153,7 +1171,8 @@
         : '';
       setBubble(step.say, meta, null, 0);
       if (step.moveTo && typeof step.moveTo === 'object' &&
-          isFinite(Number(step.moveTo.x)) && isFinite(Number(step.moveTo.y))) {
+          isFinite(Number(step.moveTo.x)) && isFinite(Number(step.moveTo.y)) &&
+          !(state.drag && state.drag.active)) { // the user's hand wins over the lesson
         walkTo(Number(step.moveTo.x), Number(step.moveTo.y));
       }
       renderStepViz(step);
@@ -1165,10 +1184,11 @@
       if (state.host) state.host.classList.add('settled');
       hideBubble();
       fadeOutViz();
-      // Lesson done -> the teacher walks back to his idle corner (bottom
-      // right) so he stops standing over the content he was teaching (user
-      // request: auto-return after finishing).
-      walkTo(0.955, 0.9);
+      // Lesson done -> walk back to the IDLE corner (the user's dragged
+      // corner when set, bottom-right default) so the teacher stops standing
+      // over the content he was teaching.
+      const corner = state.idleCorner || cornerTarget('bottom-right');
+      walkTo(corner.x, corner.y);
     } catch (_e) { /* never break the lesson renderer */ }
   }
 
