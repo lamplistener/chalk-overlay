@@ -64,7 +64,14 @@ async function getActiveTab() {
 // content.js guards itself against double-injection, so re-running is a no-op.
 async function injectOverlay(tabId) {
   try {
-    await chrome.scripting.executeScript({ target: { tabId }, files: SCRIPT_FILES });
+    // injectImmediately: the default waits for document_idle, and some pages
+    // (slow third-party ads/analytics that never finish) NEVER reach it —
+    // the injection would queue forever and the popup spinner would hang.
+    // A 12s race turns a wedged tab into a friendly error instead.
+    await Promise.race([
+      chrome.scripting.executeScript({ target: { tabId }, files: SCRIPT_FILES, injectImmediately: true }),
+      new Promise((resolve, reject) => setTimeout(() => reject(new Error('Injection timed out — the tab looks busy. Reload the page and try again.')), 12000))
+    ]);
   } catch (err) {
     const msg = String((err && err.message) || err);
     if (/cannot access|Cannot access|not supported|chrome:|edge:|devtools/i.test(msg)) {
@@ -226,6 +233,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           break;
         case 'TTS_SYNTH':
           sendResponse(await handleTts(message));
+          break;
+        case 'START_TUTOR':
+          sendResponse(await handleStartTutor());
           break;
         default:
           sendResponse({ ok: false, error: 'background.js: unknown message type ' + JSON.stringify(message && message.type) });
@@ -427,6 +437,29 @@ function clarifyUserPrompt(message) {
     '% to ' + p(r.x + r.w) + '%, y from ' + p(r.y) + '% to ' + p(r.y + r.h) +
     '% of the viewport. Teach ONLY the content inside that highlighted region, in 2-4 steps. ' +
     'Keep the usual JSON output shape; use GRID references ({"grid":"E4"} — cells of the burned-in yellow grid) for draw ops and moveTo, pointed at content inside the region.';
+}
+
+/* START_TUTOR — the one primary action: inject the companion (teacher icon,
+ * chat, snip layer) onto the current tab WITHOUT starting a lesson. The
+ * student then drives everything through the teacher: double-click + drag
+ * teaches the highlighted region, single-click opens the chat. */
+async function handleStartTutor() {
+  const tab = await getActiveTab();
+  if (!tab || !tab.id) return { ok: false, error: 'No active tab.' };
+  if (!/^https?:/i.test(String(tab.url || ''))) {
+    return { ok: false, error: "Can't overlay this page (chrome://, Web Store and devtools pages are off-limits). Try a normal page." };
+  }
+  try {
+    await injectOverlay(tab.id);
+    await postToTab(tab.id, {
+      type: 'SHOW_STATUS',
+      text: "👋 I'm here! Double-click me and drag over anything confusing — or single-click to chat.",
+      tone: 'info'
+    });
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err) };
+  }
 }
 
 /* Live lessons speak through the configured TTS voice (content.js cannot

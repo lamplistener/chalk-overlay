@@ -15,17 +15,6 @@
       width: 10px; height: 10px; border-radius: 50%;
       background: #7ce2a4; box-shadow: 0 0 8px #7ce2a4;
     }
-    label {
-      display: block; font-size: 11px; text-transform: uppercase;
-      letter-spacing: .06em; opacity: .7; margin-bottom: 4px;
-    }
-    input {
-      width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px;
-      border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.06);
-      color: #f3f6f2; font-size: 13px;
-    }
-    input:focus { outline: none; border-color: #7ce2a4; }
-    .key-state { font-size: 11px; margin: 4px 0 10px; opacity: .75; min-height: 14px; }
     button {
       width: 100%; padding: 9px 10px; margin-top: 8px; border-radius: 8px;
       border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.08);
@@ -33,35 +22,69 @@
     }
     button:hover { background: rgba(255,255,255,.16); }
     button:disabled { opacity: .5; cursor: default; }
-    button.primary { background: #2f7a4f; border-color: #3f9a63; font-weight: 600; }
-    button.primary:hover { background: #37905a; }
+    button.big {
+      background: #2f7a4f; border-color: #3f9a63; font-weight: 600;
+      font-size: 15px; padding: 13px 10px; margin-top: 0;
+    }
+    button.big:hover { background: #37905a; }
+    .hint { font-size: 11px; opacity: .55; margin-top: 4px; }
+    details { margin-top: 12px; border-top: 1px solid rgba(255,255,255,.12); padding-top: 10px; }
+    details summary {
+      cursor: pointer; font-size: 12px; opacity: .7; outline: none;
+      list-style: none;
+    }
+    details summary::before { content: "⚙ "; }
+    details[open] summary { opacity: .9; margin-bottom: 8px; }
+    label {
+      display: block; font-size: 11px; text-transform: uppercase;
+      letter-spacing: .06em; opacity: .7; margin: 10px 0 4px;
+    }
+    input {
+      width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px;
+      border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.06);
+      color: #f3f6f2; font-size: 13px;
+    }
+    input:focus { outline: none; border-color: #7ce2a4; }
+    .key-state { font-size: 11px; margin: 4px 0 0; opacity: .75; min-height: 14px; }
     #status { margin-top: 10px; font-size: 12px; min-height: 16px; }
     #status.ok { color: #7ce2a4; }
     #status.err { color: #ff9c9c; }
-    .hint { font-size: 11px; opacity: .55; margin-top: 4px; }
+    #budget { font-size: 11px; opacity: .55; margin-top: 4px; }
   </style>
 </head>
 <body>
   <h1><span class="dot"></span>ChalkOverlay</h1>
 
-  <button id="demo" class="primary">Run Demo Mode</button>
-  <div class="hint">1-click, no API key — plays a built-in chalk lesson on the current tab.</div>
-
-  <label for="key">Vision LLM API key</label>
-  <input id="key" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false" />
-  <div class="key-state" id="key-state">OpenAI-compatible key, stored locally.</div>
-
-  <label for="baseurl">API base URL (optional)</label>
-  <input id="baseurl" type="text" placeholder="https://api.openai.com/v1" autocomplete="off" spellcheck="false" />
-
-  <label for="model">Model (optional)</label>
-  <input id="model" type="text" placeholder="gpt-4o-mini" autocomplete="off" spellcheck="false" />
-
-  <button id="explain">Explain This Slide</button>
-  <div class="hint">Shortcut: <b>Alt+Shift+E</b> works without opening the popup.</div>
+  <button id="startTutor" class="big">🧑‍🏫 Start Tutor</button>
+  <div class="hint">
+    The teacher appears on the page.
+    <b>Double-click him and drag</b> over anything confusing — he'll draw it out and explain.
+    <b>Single-click</b> to ask quick questions.
+  </div>
 
   <div id="status"></div>
-  <div id="budget" class="hint"></div>
+
+  <details id="advanced">
+    <summary>Settings &amp; more</summary>
+
+    <label for="key">Vision LLM API key</label>
+    <input id="key" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false" />
+    <div class="key-state" id="key-state">OpenAI-compatible key, stored locally. (Can also live in the gitignored ai/config.local.js.)</div>
+
+    <label for="baseurl">API base URL (optional)</label>
+    <input id="baseurl" type="text" placeholder="https://api.openai.com/v1" autocomplete="off" spellcheck="false" />
+
+    <label for="model">Model (optional)</label>
+    <input id="model" type="text" placeholder="gpt-4o-mini" autocomplete="off" spellcheck="false" />
+
+    <button id="explain">Explain This Slide</button>
+    <div class="hint">Shortcut: <b>Alt+Shift+E</b> works without opening the popup.</div>
+
+    <button id="demo">Run Demo Mode</button>
+    <div class="hint">1-click, no API key — plays a built-in chalk lesson on the current tab.</div>
+
+    <div id="budget"></div>
+  </details>
 
   <script src="popup.js"></script>
 </body>

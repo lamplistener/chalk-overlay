@@ -8,6 +8,7 @@ const modelInput = document.getElementById('model');
 const keyState = document.getElementById('key-state');
 const explainBtn = document.getElementById('explain');
 const demoBtn = document.getElementById('demo');
+const startTutorBtn = document.getElementById('startTutor');
 const statusEl = document.getElementById('status');
 const budgetEl = document.getElementById('budget');
 
@@ -48,6 +49,30 @@ async function init() {
   modelInput.addEventListener('change', saveSettings);
   explainBtn.addEventListener('click', () => run('EXPLAIN_SLIDE', explainBtn));
   demoBtn.addEventListener('click', () => run('DEMO_MODE', demoBtn));
+  // The one primary action: put the teacher on the page. Everything after
+  // this happens through the teacher itself (double-click = snip+teach,
+  // single-click = chat).
+  startTutorBtn.addEventListener('click', async () => {
+    startTutorBtn.disabled = true;
+    statusEl.className = '';
+    statusEl.textContent = 'Sending the teacher in…';
+    try {
+      const reply = await chrome.runtime.sendMessage({ type: 'START_TUTOR' });
+      if (reply && reply.ok) {
+        statusEl.className = 'ok';
+        statusEl.textContent = '✓ Teacher is on the page — look at the tab!';
+        window.close();
+      } else {
+        statusEl.className = 'err';
+        statusEl.textContent = '⚠ ' + ((reply && reply.error) || 'Could not start here.');
+      }
+    } catch (err) {
+      statusEl.className = 'err';
+      statusEl.textContent = '⚠ ' + ((err && err.message) || err);
+    } finally {
+      startTutorBtn.disabled = false;
+    }
+  });
 }
 
 async function saveSettings() {
