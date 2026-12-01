@@ -13,6 +13,7 @@
 import { callVisionLLM, parseSteps, TOKEN_BUDGET_LIMIT, DEFAULT_BASE_URL, DEFAULT_MODEL } from './ai/api.js';
 import { DEMO_STEPS } from './ai/demo-lesson.js';
 import { chatShort, clarifyRegion } from './ai/chat.js';
+import { LESSON_V2_SYSTEM } from './ai/prompts.js';
 
 // Injected in order — classic scripts share the isolated world, so the
 // companion modules can use the window.ChalkOverlay bus set up by content.js.
@@ -158,7 +159,7 @@ async function explainLiveSlide() {
   let parsed;
   let usage = { promptTokens: 0, completionTokens: 0 };
   try {
-    const result = await callVisionLLM({ apiKey, baseUrl, model, imageBase64 });
+    const result = await callVisionLLM({ apiKey, baseUrl, model, imageBase64, systemPrompt: LESSON_V2_SYSTEM });
     usage = result.usage;
     parsed = parseSteps(result.text);
   } catch (err) {
