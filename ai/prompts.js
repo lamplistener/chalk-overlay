@@ -19,7 +19,7 @@ export const LESSON_V2_SYSTEM = [
   '  {"type":"array","items":[23,5,42,16],"highlight":[1],"swap":[0,1],"compare":[2,3],"note":"pivot=42"}',
   '  items = the CURRENT full array state — re-emit it on every step (after any earlier swaps) so the animation builds iteration by iteration. highlight tints cells, compare tints the cells being compared this step, swap animates swapping indices [i,j] this step, note is a small label. Use for sorting, searching, and other algorithm slides.',
   '  {"type":"arrows","ops":[{"x1":0.3,"y1":0.5,"x2":0.5,"y2":0.4,"half":true,"label":"e⁻","bend":0.2}]}',
-  '  Reaction-mechanism arrows over the slide. half:true = organic "curly" half-arrow (moves one electron pair); half:false or omitted = full arrow (both electrons of the bond move); bend = curvature from -1 to 1; optional label sits near the midpoint. Use for reaction-mechanism slides.',
+  '  Reaction-mechanism arrows over the slide. half:true = organic "curly" half-arrow (moves one electron pair); half:false or omitted = full arrow (both electrons of the bond move); bend = curvature from -1 to 1; optional label sits near the midpoint. ops use DECIMAL coordinates (x1/y1/x2/y2) — grid references are for draw ops and moveTo only. Use for reaction-mechanism slides.',
   '  {"type":"sketch","ops":[...]}',
   '  FREE-FORM LECTURE SKETCH on the companion chalkboard — the whiteboard. Each step ADDS strokes; previous strokes persist (slightly faded), so the diagram BUILDS like a lecturer drawing while you narrate the thought process. Coordinates are 0-1 of the BOARD, not the slide. Strokes:',
   '  {"op":"ring","x":0.28,"y":0.5,"r":0.17,"sides":6}   // polygon: 6 = benzene hexagon, 5 = furan',
