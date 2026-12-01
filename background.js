@@ -256,7 +256,7 @@ async function handleChat(message) {
   const cfg = await currentLLMConfig();
   if (!cfg.apiKey) return { ok: false, error: 'No API key — set it in the popup or ai/config.local.js.' };
   try {
-    const result = await chatShort({ apiKey: cfg.apiKey, baseUrl: cfg.baseUrl, model: cfg.model, messages: message.history || [] });
+    const result = await chatShort({ apiKey: cfg.apiKey, baseUrl: cfg.baseUrl, model: cfg.model, messages: [...(message.history || []), { role: 'user', content: String(message.text || '') }] }); // history is PRIOR turns — append the current question
     return { ok: true, text: result.text };
   } catch (err) {
     return { ok: false, error: String((err && err.message) || err) };

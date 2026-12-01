@@ -37,6 +37,8 @@
             .then((reply) => {
               if (reply && reply.ok) {
                 chatHistory.push({ role: 'user', content: String(text) }, { role: 'assistant', content: reply.text });
+                // CONTRACT: cap stored history at 20 turns so the bus never grows unbounded.
+                if (chatHistory.length > 20) chatHistory.splice(0, chatHistory.length - 20);
                 resolve(reply.text);
               } else {
                 reject(new Error((reply && reply.error) || 'chat failed'));

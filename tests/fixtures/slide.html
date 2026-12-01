@@ -1,0 +1,52 @@
+<!doctype html>
+<!-- ChalkOverlay E2E fixture: a fake lecture slide with deliberately HOSTILE
+     CSS (aggressive universal resets, button{display:none}, canvas shrinking,
+     inherited Comic Sans + magenta text) — exactly the kind of host-page styles
+     (Google Slides / YouTube / design-system resets) that must NOT reach the
+     overlay. The overlay renders inside its own Shadow DOM, so outer selectors
+     cannot match its inner elements; inherited properties are neutralized by
+     explicit font-family/color on the pill (overlay.css). The E2E asserts all
+     of this. Served by tests/e2e.mjs on 127.0.0.1 — never fetched by the smoke
+     harness. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Binary Search — Lecture 7</title>
+<style>
+  /* ---- hostile host-site CSS (judge simulation) ---- */
+  * { margin: 0 !important; padding: 0 !important; font-family: "Comic Sans MS", cursive !important; }
+  button { display: none !important; background: lime !important; color: red !important; }
+  canvas, img, svg { position: fixed !important; top: 0 !important; left: 0 !important;
+                      width: 120px !important; height: 90px !important;
+                      opacity: 0.2 !important; border: 3px solid red !important; }
+  div { background: rgba(0, 0, 255, 0.25); color: magenta !important; }
+  /* ---- slide content ---- */
+  body { background: #fdfcf7; }
+  .slide { max-width: 900px; margin: 40px auto !important; padding: 30px 40px !important;
+           background: #fff; border: 1px solid #ddd; box-shadow: 0 2px 14px rgba(0,0,0,.08);
+           position: relative; z-index: 999999; }
+  h1 { font-size: 34px; color: #16324f; margin-bottom: 18px !important; }
+  .array { display: flex; gap: 6px; margin: 26px 0 !important; }
+  .cell { width: 64px; height: 64px; border: 2px solid #16324f; background: #eef4fb;
+          display: flex; align-items: center; justify-content: center; font-size: 24px; color: #16324f !important; }
+  .cell.mid { background: #ffe9a8; }
+  li { margin: 8px 0 !important; font-size: 18px; line-height: 1.5; color: #333 !important; }
+</style>
+</head>
+<body>
+  <div class="slide">
+    <h1>Binary Search</h1>
+    <div class="array">
+      <div class="cell">3</div><div class="cell">9</div><div class="cell">12</div>
+      <div class="cell mid">17</div><div class="cell">23</div><div class="cell">31</div>
+      <div class="cell">42</div><div class="cell">56</div>
+    </div>
+    <ul>
+      <li>Search a <b>sorted</b> array by repeatedly halving the range.</li>
+      <li>Compare the target with the middle element.</li>
+      <li>If smaller, recurse left; if larger, recurse right.</li>
+      <li>O(log n) comparisons — 1,000,000 items in ~20 steps.</li>
+    </ul>
+  </div>
+</body>
+</html>
