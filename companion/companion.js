@@ -40,7 +40,8 @@
     viz: {
       kind: null, raf: 0, alpha: 1, animT0: 0, animT: 1,
       items: null, ghosts: [], hi: [], cmp: [], swap: null, note: '',
-      arrows: null, arrowGhosts: [], sketch: []
+      arrows: null, arrowGhosts: [], sketch: [],
+      lightSlide: undefined // undefined = flag never seen -> legacy always-on panel
     }
   };
 
@@ -225,6 +226,47 @@
 
   /* ================= viz layer ================= */
 
+  // lightSlide flag (background.js samples the captured slide per lesson).
+  // undefined = flag never seen -> legacy behavior (always-on chalkboard
+  // panel, white chalk). true = light slide -> dark chalk, no panel.
+  // false = dark slide -> white chalk, no panel.
+  function readLightSlide(evt) {
+    if (evt && typeof evt.lightSlide === 'boolean') return evt.lightSlide;
+    try {
+      const bus = window.ChalkOverlay;
+      if (bus && typeof bus.lightSlide === 'function') return !!bus.lightSlide();
+    } catch (_e) { /* never break the lesson renderer */ }
+    return state.viz.lightSlide; // keep the last known value
+  }
+
+  // Dark-chalk equivalents mirror content.js's LIGHT_SLIDE_CHALK table so the
+  // chalk canvas and the viz layer switch palettes together:
+  // white -> #2f3a33 (dark slate), chalk yellow -> #9a7b1e (dark gold).
+  function vizPalette() {
+    if (state.viz.lightSlide === true) {
+      return {
+        stroke: '#2f3a33',
+        text: '#2f3a33',
+        cellFill: 'rgba(47,58,51,0.07)',
+        cellStroke: 'rgba(47,58,51,0.55)',
+        hiFill: 'rgba(154,123,30,0.22)',
+        hiStroke: 'rgba(154,123,30,0.9)',
+        cmpFill: 'rgba(46,125,91,0.18)',
+        cmpStroke: 'rgba(46,125,91,0.9)'
+      };
+    }
+    return {
+      stroke: '#f3f6f2',
+      text: '#f3f6f2',
+      cellFill: 'rgba(255,255,255,0.06)',
+      cellStroke: 'rgba(255,255,255,0.38)',
+      hiFill: 'rgba(255,232,154,0.22)',
+      hiStroke: 'rgba(255,232,154,0.85)',
+      cmpFill: 'rgba(124,226,164,0.20)',
+      cmpStroke: 'rgba(124,226,164,0.85)'
+    };
+  }
+
   function sanitizeItems(raw) {
     if (!Array.isArray(raw)) return null;
     const items = raw.slice(0, 12).map((v) => {
@@ -393,9 +435,10 @@
     ctx.clearRect(0, 0, state.vizW, state.vizH);
     const v = state.viz;
     if (!v.kind) return;
-    // Chalkboard panel behind the diagram so chalk strokes stay readable on
-    // light/white slides (covers only the drawn content + padding).
-    const panel = vizPanelRect(v);
+    // Chalkboard panel: legacy mode only (flag never seen). Once a lesson
+    // carries lightSlide, the palette adapts instead — dark chalk directly
+    // on light slides, white chalk on dark ones, no floating panel.
+    const panel = state.viz.lightSlide === undefined ? vizPanelRect(v) : null;
     if (panel) drawBoardPanel(ctx, panel);
     if (v.kind === 'array') drawArrayScene(ctx);
     else if (v.kind === 'sketch') drawSketchScene(ctx);
@@ -485,22 +528,23 @@
   function cellPos(geo, i) { return geo.x0 + i * (geo.cell + geo.gap); }
 
   function drawCell(ctx, x, y, size, value, tint) {
+    const pal = vizPalette();
     chalkRoundRect(ctx, x, y, size, size, Math.round(size * 0.18));
     if (tint === 'compare') {
-      ctx.fillStyle = 'rgba(124,226,164,0.20)';
-      ctx.strokeStyle = 'rgba(124,226,164,0.85)';
+      ctx.fillStyle = pal.cmpFill;
+      ctx.strokeStyle = pal.cmpStroke;
     } else if (tint === 'highlight') {
-      ctx.fillStyle = 'rgba(255,232,154,0.22)';
-      ctx.strokeStyle = 'rgba(255,232,154,0.85)';
+      ctx.fillStyle = pal.hiFill;
+      ctx.strokeStyle = pal.hiStroke;
     } else {
-      ctx.fillStyle = 'rgba(255,255,255,0.06)';
-      ctx.strokeStyle = 'rgba(255,255,255,0.38)';
+      ctx.fillStyle = pal.cellFill;
+      ctx.strokeStyle = pal.cellStroke;
     }
     ctx.fill();
     ctx.lineWidth = 2;
     ctx.lineJoin = 'round';
     ctx.stroke();
-    ctx.fillStyle = '#f3f6f2';
+    ctx.fillStyle = pal.text;
     ctx.font = '600 20px "Segoe UI", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -581,9 +625,12 @@
   function sketchBoard() {
     const w = state.vizW;
     const h = state.vizH;
-    const bw = Math.max(240, Math.min(560, w * 0.44));
-    const bh = Math.max(180, bw * 0.72);
-    return { x: (w - bw) / 2, y: Math.round(h * 0.13), w: bw, h: bh };
+    // Docked to the RIGHT margin, vertically centered — a classroom side
+    // board. The reading column stays visible: the teacher draws BESIDE the
+    // content, never on top of it (user report: centered board blocked text).
+    const bw = Math.max(240, Math.min(480, Math.round(w * 0.38)));
+    const bh = Math.max(180, Math.min(Math.round(h * 0.62), Math.round(bw * 0.78)));
+    return { x: w - bw - 24, y: Math.round((h - bh) / 2), w: bw, h: bh };
   }
 
   function boardPx(board, x, y) {
@@ -715,8 +762,8 @@
     ctx.stroke();
   }
 
-  function chalkText(ctx, text, x, y, size) {
-    ctx.fillStyle = '#f3f6f2';
+  function chalkText(ctx, text, x, y, size, color) {
+    ctx.fillStyle = color || '#f3f6f2';
     ctx.font = size + 'px "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -1031,6 +1078,7 @@
     try {
       const step = evt && evt.step;
       if (!step) return;
+      state.viz.lightSlide = readLightSlide(evt);
       state.host.classList.remove('settled');
       const meta = (typeof evt.index === 'number' && evt.total)
         ? (evt.index + 1) + '/' + evt.total
