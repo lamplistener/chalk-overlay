@@ -69,6 +69,27 @@
 
 .chalk-c-bubble.error { border-color: rgba(255, 122, 122, 0.6); }
 
+/* Collision-aware placements — placeBubble() (companion.js) picks whichever
+   spot covers the least page content: above (default), below, right, left. */
+.chalk-c-bubble.below { bottom: auto; top: calc(100% + 14px); }
+.chalk-c-bubble.below.show { transform: translateX(-50%); }
+.chalk-c-bubble.side-r { left: calc(100% + 12px); bottom: auto; top: 50%; }
+.chalk-c-bubble.side-r.show { transform: translateY(-50%); }
+.chalk-c-bubble.side-l { left: auto; right: calc(100% + 12px); bottom: auto; top: 50%; }
+.chalk-c-bubble.side-l.show { transform: translateY(-50%); }
+/* Last-resort dock: when every anchored spot covers page content (dense
+   pages), the bubble docks to the bottom-left, above the control pill —
+   space the overlay already owns. Reads like a subtitle box. */
+.chalk-c-bubble.dock-bl {
+  position: fixed;
+  left: 16px;
+  right: auto;
+  top: auto;
+  bottom: 74px;
+  max-width: min(420px, calc(100vw - 32px));
+}
+.chalk-c-bubble.dock-bl.show { transform: none; }
+
 .chalk-c-bubble-meta {
   margin-top: 5px;
   font-size: 11px;

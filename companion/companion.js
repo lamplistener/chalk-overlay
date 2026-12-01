@@ -191,9 +191,60 @@
     state.bubbleMeta.style.display = meta ? '' : 'none';
     state.bubble.classList.toggle('error', tone === 'error');
     state.bubble.classList.add('show');
+    // Let the bubble settle where it covers the least page content (user
+    // report: the bubble sat on top of the paragraph it was explaining).
+    requestAnimationFrame(placeBubble);
     if (autoHideMs) {
       state.bubbleTimer = setTimeout(hideBubble, autoHideMs);
     }
+  }
+
+  // Count sample points of a bubble rect that land on real page content
+  // (anything that is not one of our overlay hosts). Viewport overflow counts
+  // as a hit so edge placements lose to in-view ones.
+  function bubblePageHits(rect) {
+    const w = window.innerWidth || 1280;
+    const h = window.innerHeight || 720;
+    let hits = 0;
+    for (let i = 1; i <= 4; i++) {
+      for (let j = 1; j <= 2; j++) {
+        const x = rect.left + (rect.width * i) / 5;
+        const y = rect.top + (rect.height * j) / 3;
+        if (x < 4 || y < 4 || x > w - 4 || y > h - 4) { hits++; continue; }
+        let el = null;
+        try { el = document.elementFromPoint(x, y); } catch (_e) {}
+        if (!el || el === state.host) continue;
+        const chalkRoot = document.getElementById('chalk-overlay-root');
+        if (el === chalkRoot) continue;
+        hits++;
+      }
+    }
+    return hits;
+  }
+
+  // Collision-aware bubble placement: try above (default), below, right,
+  // left of the teacher, then the bottom-left dock (above the control pill).
+  // Keep the first zero-hit spot, else the fewest hits. If EVERY spot still
+  // covers page content (dense pages), the bubble yields entirely — the
+  // control pill at bottom-left already carries the step text like a
+  // subtitle, so nothing is lost. The bubble never sits on content.
+  function placeBubble() {
+    if (!state.bubble || !state.bubble.classList.contains('show')) return;
+    try {
+      const candidates = ['', 'below', 'side-r', 'side-l', 'dock-bl'];
+      let best = '';
+      let bestHits = Infinity;
+      for (const cls of candidates) {
+        state.bubble.classList.remove('below', 'side-r', 'side-l', 'dock-bl');
+        if (cls) state.bubble.classList.add(cls);
+        const hits = bubblePageHits(state.bubble.getBoundingClientRect());
+        if (hits < bestHits) { bestHits = hits; best = cls; }
+        if (hits === 0) break;
+      }
+      state.bubble.classList.remove('below', 'side-r', 'side-l', 'dock-bl');
+      if (bestHits >= 2) { hideBubble(); return; } // dense page: the pill speaks
+      if (best) state.bubble.classList.add(best);
+    } catch (_e) { /* never break the lesson renderer */ }
   }
 
   function hideBubble() {
@@ -215,12 +266,38 @@
 
   // Idle position for a corner in walkTo-normalized coords — the same inset
   // math as the initial bottom-right placement (18px edge inset, ICON/2).
+  // Header-aware top inset: at top-row corners the teacher must sit BELOW
+  // whatever bar occupies the top of the screen (user report: parked top-left
+  // he vanished underneath the site header strip). Fixed/sticky bars count
+  // wherever they sit in the top half; static elements count only when flush
+  // with the current viewport top (a page header at scroll 0).
+  function pageTopInsetPx() {
+    try {
+      const vh = window.innerHeight || 720;
+      const vw = window.innerWidth || 1280;
+      let bottom = 0;
+      const cands = document.querySelectorAll(
+        'header, nav, [role="banner"], [class*="header"], [class*="nav"], [class*="topbar"], [id*="header"], [id*="nav"]');
+      for (let i = 0; i < cands.length && i < 40; i++) {
+        const el = cands[i];
+        const r = el.getBoundingClientRect();
+        if (r.height <= 0 || r.bottom <= 0 || r.bottom > vh * 0.45) continue;
+        if (r.width < vw * 0.5) continue; // full-width bar only, not a sidebar
+        const pos = getComputedStyle(el).position;
+        if (pos !== 'fixed' && pos !== 'sticky' && r.top > 8) continue;
+        if (r.bottom > bottom) bottom = r.bottom;
+      }
+      return Math.round(bottom);
+    } catch (_e) { return 0; }
+  }
+
   function cornerTarget(corner) {
     const w = window.innerWidth || 1280;
     const h = window.innerHeight || 720;
     const inset = 18 + ICON / 2;
     const nx = corner.indexOf('left') !== -1 ? inset / w : 1 - inset / w;
-    const ny = corner.indexOf('top') !== -1 ? inset / h : 1 - inset / h;
+    const topExtra = corner.indexOf('top') !== -1 ? pageTopInsetPx() : 0;
+    const ny = corner.indexOf('top') !== -1 ? (inset + topExtra) / h : 1 - inset / h;
     return { x: nx, y: ny };
   }
 
@@ -298,7 +375,12 @@
       state.host.style.left = Math.round(state.pos.x) + 'px';
       state.host.style.top = Math.round(state.pos.y) + 'px';
       if (t < 1) state.walkRaf = window.requestAnimationFrame(tick);
-      else state.walkRaf = 0;
+      else {
+        state.walkRaf = 0;
+        // The bubble followed the walk; re-check that it still covers the
+        // least page content from the new spot.
+        placeBubble();
+      }
     };
     state.walkRaf = window.requestAnimationFrame(tick);
   }
