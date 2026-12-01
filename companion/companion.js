@@ -412,6 +412,17 @@
         yMin = Math.min(yMin, ops[i].y1, ops[i].y2);
         xMax = Math.max(xMax, ops[i].x1, ops[i].x2);
         yMax = Math.max(yMax, ops[i].y1, ops[i].y2);
+        // Include the bezier control point too: with a strong bend the curve
+        // apex sits up to 0.35*bend*dist off the chord — endpoints alone would
+        // let the curve escape the panel (drawArrowOps computes the same cp).
+        const dx = ops[i].x2 - ops[i].x1, dy = ops[i].y2 - ops[i].y1;
+        const dist = Math.max(1e-6, Math.hypot(dx, dy));
+        const cpx = (ops[i].x1 + ops[i].x2) / 2 + (-dy / dist) * ops[i].bend * dist * 0.35;
+        const cpy = (ops[i].y1 + ops[i].y2) / 2 + (dx / dist) * ops[i].bend * dist * 0.35;
+        xMin = Math.min(xMin, cpx);
+        yMin = Math.min(yMin, cpy);
+        xMax = Math.max(xMax, cpx);
+        yMax = Math.max(yMax, cpy);
       }
       return {
         x: xMin * state.vizW - pad,
@@ -424,7 +435,10 @@
   }
 
   function drawBoardPanel(ctx, r) {
+    // alpha = the viz fade state, so the board fades out WITH the scene
+    // instead of lingering opaque through fadeOutViz and popping on clear.
     ctx.save();
+    ctx.globalAlpha = state.viz.alpha;
     ctx.shadowColor = 'rgba(0,0,0,0.35)';
     ctx.shadowBlur = 18;
     ctx.shadowOffsetY = 6;
@@ -432,10 +446,13 @@
     ctx.fillStyle = 'rgba(13,21,17,0.88)'; // chalkboard
     ctx.fill();
     ctx.restore();
+    ctx.save();
+    ctx.globalAlpha = state.viz.alpha;
     chalkRoundRect(ctx, r.x + 1, r.y + 1, r.w - 2, r.h - 2, 15);
     ctx.strokeStyle = 'rgba(255,255,255,0.16)';
     ctx.lineWidth = 1.5;
     ctx.stroke();
+    ctx.restore();
   }
 
   function arrayGeo(items) {
