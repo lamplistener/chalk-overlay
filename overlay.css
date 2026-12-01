@@ -1,0 +1,97 @@
+/* ChalkOverlay — styles for the injected overlay.
+   Injected as overlay.css via chrome.scripting.insertCSS.
+   Everything is scoped under #chalk-overlay-root so nothing leaks into the page. */
+
+#chalk-overlay-root {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  pointer-events: none;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+#chalk-overlay-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+#chalk-overlay-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 26px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(760px, calc(100vw - 40px));
+  pointer-events: auto;
+  padding: 9px 12px;
+  border-radius: 16px;
+  background: rgba(13, 21, 17, 0.93);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.5);
+  color: #f3f6f2;
+  animation: chalk-pop-in 220ms ease-out;
+}
+
+#chalk-overlay-root .chalk-controls,
+#chalk-overlay-root .chalk-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+#chalk-overlay-root .chalk-controls button,
+#chalk-overlay-root .chalk-meta button {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.07);
+  color: #f3f6f2;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+#chalk-overlay-root button:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+#chalk-overlay-say {
+  flex: 1 1 auto;
+  min-width: 140px;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: left;
+}
+
+#chalk-overlay-count {
+  font-size: 12px;
+  opacity: 0.65;
+  font-variant-numeric: tabular-nums;
+  padding: 0 2px;
+}
+
+/* status mode (waiting on the LLM / errors): controls + counter hidden */
+#chalk-overlay-pill.chalk-status .chalk-controls,
+#chalk-overlay-pill.chalk-status #chalk-overlay-count {
+  display: none;
+}
+
+#chalk-overlay-pill.chalk-error {
+  border-color: rgba(255, 122, 122, 0.6);
+}
+
+@keyframes chalk-pop-in {
+  from { opacity: 0; transform: translateX(-50%) translateY(12px); }
+  to   { opacity: 1; transform: translateX(-50%) translateY(0); }
+}

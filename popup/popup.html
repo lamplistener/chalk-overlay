@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>ChalkOverlay</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      width: 300px; margin: 0; padding: 14px;
+      background: #101a15; color: #f3f6f2;
+      font: 13px/1.45 "Segoe UI", system-ui, sans-serif;
+    }
+    h1 { font-size: 15px; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
+    h1 .dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: #7ce2a4; box-shadow: 0 0 8px #7ce2a4;
+    }
+    label {
+      display: block; font-size: 11px; text-transform: uppercase;
+      letter-spacing: .06em; opacity: .7; margin-bottom: 4px;
+    }
+    input {
+      width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px;
+      border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.06);
+      color: #f3f6f2; font-size: 13px;
+    }
+    input:focus { outline: none; border-color: #7ce2a4; }
+    .key-state { font-size: 11px; margin: 4px 0 10px; opacity: .75; min-height: 14px; }
+    button {
+      width: 100%; padding: 9px 10px; margin-top: 8px; border-radius: 8px;
+      border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.08);
+      color: #f3f6f2; font-size: 13px; cursor: pointer;
+    }
+    button:hover { background: rgba(255,255,255,.16); }
+    button:disabled { opacity: .5; cursor: default; }
+    button.primary { background: #2f7a4f; border-color: #3f9a63; font-weight: 600; }
+    button.primary:hover { background: #37905a; }
+    #status { margin-top: 10px; font-size: 12px; min-height: 16px; }
+    #status.ok { color: #7ce2a4; }
+    #status.err { color: #ff9c9c; }
+    .hint { font-size: 11px; opacity: .55; margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <h1><span class="dot"></span>ChalkOverlay</h1>
+
+  <label for="key">Vision LLM API key</label>
+  <input id="key" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false" />
+  <div class="key-state" id="key-state">OpenAI-compatible key, stored locally.</div>
+
+  <button id="explain" class="primary">Explain Slide</button>
+  <button id="demo">Demo Mode (no key)</button>
+
+  <div id="status"></div>
+  <div class="hint">The chalk overlay + voice appear on the current tab. Demo Mode needs no key.</div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

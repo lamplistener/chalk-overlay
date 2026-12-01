@@ -1,0 +1,136 @@
+// ChalkOverlay — MV3 service worker (native ES module, zero-build).
+//
+// Pipeline (the steps[] contract is documented in README.md):
+//   popup "Explain Slide" -> EXPLAIN_SLIDE -> captureVisibleTab -> Vision LLM -> parseSteps
+//   popup "Demo Mode"     -> DEMO_MODE     -> ai/demo-lesson.js (hardcoded steps)
+//   both                  -> inject content.js + overlay.css into the active tab
+//                         -> SHOW_STATUS / RENDER_STEPS messages to the tab
+//
+// Architecture rule: the service worker never touches the DOM; content.js never
+// calls the LLM. They only talk through the wire messages in README.md.
+
+import { callVisionLLM, parseSteps } from './ai/api.js';
+import { DEMO_STEPS } from './ai/demo-lesson.js';
+
+const SCRIPT_FILES = ['content.js'];
+const CSS_FILES = ['overlay.css'];
+
+/* ---------- helpers ---------- */
+
+async function getActiveTab() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  return tab;
+}
+
+// content.js guards itself against double-injection, so re-running is a no-op.
+async function injectOverlay(tabId) {
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: SCRIPT_FILES });
+    await chrome.scripting.insertCSS({ target: { tabId }, files: CSS_FILES });
+  } catch (err) {
+    const msg = String((err && err.message) || err);
+    if (/cannot access|Cannot access|not supported|chrome:|edge:|devtools/i.test(msg)) {
+      throw new Error("Can't overlay this page (chrome://, Web Store and devtools pages are off-limits). Try a normal page.");
+    }
+    throw err;
+  }
+}
+
+// The content script may still be booting right after injection — retry briefly.
+async function postToTab(tabId, message) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      await chrome.tabs.sendMessage(tabId, message);
+      return true;
+    } catch (_err) {
+      await new Promise((resolve) => setTimeout(resolve, 180));
+    }
+  }
+  return false;
+}
+
+/* ---------- the two pipelines ---------- */
+
+async function runDemo() {
+  const tab = await getActiveTab();
+  if (!tab || !tab.id) return { ok: false, error: 'No active tab.' };
+  await injectOverlay(tab.id);
+  await postToTab(tab.id, { type: 'HIDE_OVERLAY' }); // clear any stale overlay
+  const delivered = await postToTab(tab.id, {
+    type: 'RENDER_STEPS',
+    lesson: DEMO_STEPS,
+    source: 'demo'
+  });
+  return delivered
+    ? { ok: true, stepCount: DEMO_STEPS.steps.length, title: DEMO_STEPS.title }
+    : { ok: false, error: 'Overlay did not respond on this tab.' };
+}
+
+async function explainLiveSlide() {
+  const tab = await getActiveTab();
+  if (!tab || !tab.id) return { ok: false, error: 'No active tab.' };
+
+  const { apiKey, baseUrl, model } = await chrome.storage.local.get(['apiKey', 'baseUrl', 'model']);
+  if (!apiKey) {
+    await injectOverlay(tab.id);
+    await postToTab(tab.id, {
+      type: 'SHOW_STATUS',
+      text: '⚠ No API key yet — paste one in the popup, or press Demo Mode.',
+      tone: 'error'
+    });
+    return { ok: false, error: 'No API key saved. Paste it in the popup first (Demo Mode works without one).' };
+  }
+
+  await injectOverlay(tab.id);
+  await postToTab(tab.id, { type: 'HIDE_OVERLAY' });
+  await postToTab(tab.id, { type: 'SHOW_STATUS', text: '📸 Reading the slide…' });
+
+  let dataUrl;
+  try {
+    dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 85 });
+  } catch (err) {
+    await postToTab(tab.id, {
+      type: 'SHOW_STATUS',
+      text: '⚠ Could not capture this tab. ' + ((err && err.message) || ''),
+      tone: 'error'
+    });
+    return { ok: false, error: 'captureVisibleTab failed: ' + ((err && err.message) || err) };
+  }
+  const imageBase64 = String(dataUrl).split(',')[1];
+
+  await postToTab(tab.id, { type: 'SHOW_STATUS', text: '🧠 AI tutor is thinking…' });
+
+  const raw = await callVisionLLM({ apiKey, baseUrl, model, imageBase64 });
+  const parsed = parseSteps(raw);
+  if (!parsed.ok) throw new Error(parsed.error);
+
+  await postToTab(tab.id, { type: 'RENDER_STEPS', lesson: parsed.lesson, source: 'live' });
+  return { ok: true, stepCount: parsed.lesson.steps.length, title: parsed.lesson.title };
+}
+
+/* ---------- message router (popup -> here -> tab) ---------- */
+
+chrome.runtime.onInstalled.addListener((details) => {
+  console.log('[ChalkOverlay] installed:', details && details.reason);
+});
+
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  (async () => {
+    try {
+      switch (message && message.type) {
+        case 'EXPLAIN_SLIDE':
+          sendResponse(await explainLiveSlide());
+          break;
+        case 'DEMO_MODE':
+          sendResponse(await runDemo());
+          break;
+        default:
+          sendResponse({ ok: false, error: 'background.js: unknown message type ' + JSON.stringify(message && message.type) });
+      }
+    } catch (err) {
+      const error = String((err && err.message) || err);
+      try { sendResponse({ ok: false, error }); } catch (_closed) { /* popup closed mid-flight */ }
+    }
+  })();
+  return true; // keep the message channel open for the async sendResponse
+});

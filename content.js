@@ -1,0 +1,512 @@
+// ChalkOverlay — content script (classic script, zero-build).
+// Injected on demand by background.js via chrome.scripting.executeScript — it is
+// deliberately NOT declared in manifest.json (that is what activeTab + scripting
+// are for, and it keeps the install-time permissions clean).
+//
+// Owns: full-viewport canvas overlay, chalk-style animated drawing, the
+// floating control/subtitle pill, and the TTS queue.
+// Wire messages handled: SHOW_STATUS | RENDER_STEPS | HIDE_OVERLAY (README.md).
+
+(() => {
+  if (window.__chalkOverlayLoaded) return; // re-injection guard
+  window.__chalkOverlayLoaded = true;
+
+  const ROOT_ID = 'chalk-overlay-root';
+  const CHALK_FONT = '"Segoe Print", "Bradley Hand", "Comic Sans MS", "Chalkboard SE", cursive';
+  const GHOST_ALPHA = 0.26; // faded marks left by previous steps
+
+  const state = {
+    lesson: null, source: 'live', i: 0, playing: false, finished: false,
+    startedAt: 0, pausedAt: 0,
+    cache: [],   // prepared draw ops per step (recomputed on resize)
+    ops: [], totalDur: 1,
+    animDone: false, speechDone: false, speechStarted: false,
+    raf: 0, speechTimer: 0, statusTimer: 0, resizeBound: false,
+    root: null, canvas: null, ctx: null, pillEl: null,
+    sayEl: null, countEl: null, toggleBtn: null,
+    w: 0, h: 0
+  };
+
+  /* ================= deterministic chalk jitter (stable across frames) ================= */
+
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a |= 0; a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  const px = (x) => x * state.w;
+  const py = (y) => y * state.h;
+  const baseWidth = (w) => Math.max(2, Math.min(state.w, state.h) * 0.0045) * (w || 1);
+
+  // Off every polyline point by a seeded amount -> hand-drawn wobble.
+  function jitter(points, amp, rng) {
+    return points.map((point, idx) => {
+      const edge = idx === 0 || idx === points.length - 1 ? 0.3 : 1;
+      return [point[0] + (rng() - 0.5) * 2 * amp * edge, point[1] + (rng() - 0.5) * 2 * amp * edge];
+    });
+  }
+
+  function linePoints(x1, y1, x2, y2, segs, amp, rng) {
+    const pts = [];
+    for (let s = 0; s <= segs; s++) {
+      const t = s / segs;
+      pts.push([x1 + (x2 - x1) * t, y1 + (y2 - y1) * t]);
+    }
+    return jitter(pts, amp, rng);
+  }
+
+  function polyLen(pts) {
+    let total = 0;
+    for (let i = 1; i < pts.length; i++) {
+      total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    }
+    return total;
+  }
+
+  // Truncate a polyline at arc-length `dist` (for progressive draw-on).
+  function cutAt(pts, dist) {
+    const out = [pts[0]];
+    let remaining = dist;
+    for (let i = 1; i < pts.length; i++) {
+      const seg = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      if (seg <= remaining) {
+        out.push(pts[i]);
+        remaining -= seg;
+      } else {
+        const t = remaining / seg;
+        out.push([pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t]);
+        return out;
+      }
+    }
+    return out;
+  }
+
+  function hexToRgb(hex) {
+    const m = /^#?([0-9a-f]{3})([0-9a-f]{3})?$/i.exec(hex || '');
+    if (!m) return '255,255,255';
+    const short = m[1];
+    const full = m[2] || short.split('').map((c) => c + c).join('');
+    const n = parseInt(full, 16);
+    return ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255);
+  }
+
+  /* ================= prepare a step's draw ops (cached per step) ================= */
+
+  function prepareStep(step, stepIndex) {
+    const scale = Math.min(state.w, state.h);
+    const amp = Math.max(1.4, scale * 0.0032);
+    const ops = [];
+    const draw = Array.isArray(step && step.draw) ? step.draw : [];
+
+    for (let oi = 0; oi < draw.length; oi++) {
+      const op = draw[oi];
+      const rng = mulberry32(1013 * (stepIndex + 7) + 7717 * (oi + 3));
+      const color = hexToRgb(op.color);
+      const width = baseWidth(op.w);
+      let strokes = null;
+      let dur = 700;
+
+      switch (op.type) {
+        case 'circle': {
+          const cx = px(op.x), cy = py(op.y), r = Math.max(4, op.r * scale);
+          const phase = rng() * Math.PI * 2;
+          const pts = [];
+          for (let s = 0; s <= 72; s++) {
+            const a = (s / 72) * Math.PI * 2 - Math.PI / 2;
+            const rr = r * (1 + 0.018 * Math.sin(3 * a + phase));
+            pts.push([cx + Math.cos(a) * rr, cy + Math.sin(a) * rr]);
+          }
+          strokes = [jitter(pts, amp, rng)];
+          dur = 780;
+          break;
+        }
+        case 'rect': {
+          const x1 = px(op.x), y1 = py(op.y), x2 = px(op.x2), y2 = py(op.y2);
+          const ov = scale * 0.01 + rng() * scale * 0.012; // corner overshoot
+          const corners = [
+            [x1 - ov, y1 - ov], [x2 + ov, y1 - ov], [x2 + ov, y2 + ov],
+            [x1 - ov, y2 + ov], [x1 - ov * 1.2, y1 - ov]
+          ];
+          const pts = [];
+          for (let e = 0; e < 4; e++) {
+            const a = corners[e], b = corners[e + 1];
+            for (let s = e === 0 ? 0 : 1; s <= 14; s++) {
+              const t = s / 14;
+              pts.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+            }
+          }
+          strokes = [jitter(pts, amp, rng)];
+          dur = 900;
+          break;
+        }
+        case 'arrow': {
+          const x1 = px(op.x), y1 = py(op.y), x2 = px(op.x2), y2 = py(op.y2);
+          const dx = x2 - x1, dy = y2 - y1;
+          const len = Math.hypot(dx, dy) || 1;
+          const ux = dx / len, uy = dy / len;
+          const hl = Math.max(16, scale * 0.03);
+          const a = Math.atan2(uy, ux);
+          strokes = [
+            linePoints(x1, y1, x2 - ux * hl * 0.7, y2 - uy * hl * 0.7, 20, amp, rng),
+            [[x2, y2], [x2 - Math.cos(a - 0.5) * hl, y2 - Math.sin(a - 0.5) * hl]],
+            [[x2, y2], [x2 - Math.cos(a + 0.5) * hl, y2 - Math.sin(a + 0.5) * hl]]
+          ];
+          dur = 720;
+          break;
+        }
+        case 'line': {
+          strokes = [linePoints(px(op.x), py(op.y), px(op.x2), py(op.y2), 18, amp, rng)];
+          dur = 560;
+          break;
+        }
+        case 'underline': {
+          const x1 = px(op.x), y1 = py(op.y), x2 = px(op.x2), y2 = py(op.y2);
+          const dx = x2 - x1, dy = y2 - y1;
+          const len = Math.hypot(dx, dy) || 1;
+          const nx = -dy / len, ny = dx / len;
+          const wave = Math.max(2.4, scale * 0.005);
+          const cycles = Math.max(1.5, len / (scale * 0.09));
+          const pts = [];
+          for (let s = 0; s <= 26; s++) {
+            const t = s / 26;
+            const off = Math.sin(t * Math.PI * 2 * cycles) * wave;
+            pts.push([x1 + dx * t + nx * off, y1 + dy * t + ny * off]);
+          }
+          strokes = [jitter(pts, amp * 0.6, rng)];
+          dur = 560;
+          break;
+        }
+        case 'text': {
+          const text = String(op.text || '');
+          ops.push({
+            kind: 'text', text,
+            x: px(op.x), y: py(op.y),
+            size: Math.max(14, scale * 0.034 * (op.size || 1)),
+            color,
+            dur: Math.min(1200, Math.max(420, text.length * 48))
+          });
+          continue; // text has no strokes
+        }
+        default:
+          continue; // unknown op type -> skip (parser already filters, this is belt+braces)
+      }
+
+      if (strokes) {
+        const lens = strokes.map(polyLen);
+        ops.push({
+          kind: 'strokes', strokes, lens,
+          totalLen: lens.reduce((a, b) => a + b, 0),
+          color, width, dur
+        });
+      }
+    }
+    return ops;
+  }
+
+  /* ================= chalk rendering ================= */
+
+  function strokePath(pts, dx, dy) {
+    const ctx = state.ctx;
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0] + dx, pts[0][1] + dy);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0] + dx, pts[i][1] + dy);
+    ctx.stroke();
+  }
+
+  // Three passes: two faint offset "chalk dust" ghosts + the main stroke.
+  function drawChalkStrokes(op, t, alpha) {
+    const ctx = state.ctx;
+    ctx.strokeStyle = 'rgb(' + op.color + ')';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    let budget = op.totalLen * t;
+    for (let si = 0; si < op.strokes.length && budget > 0; si++) {
+      const pts = op.strokes[si];
+      const seg = op.lens[si];
+      const frac = Math.min(1, budget / seg);
+      const cut = frac >= 1 ? pts : cutAt(pts, seg * frac);
+      if (cut.length > 1) {
+        ctx.globalAlpha = alpha * 0.14; ctx.lineWidth = op.width * 0.5; strokePath(cut, 1.6, 1.2);
+        ctx.globalAlpha = alpha * 0.1;  ctx.lineWidth = op.width * 0.4; strokePath(cut, -1.4, 1.9);
+        ctx.globalAlpha = alpha * 0.92; ctx.lineWidth = op.width;       strokePath(cut, 0, 0);
+      }
+      budget -= seg;
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawChalkText(op, t, alpha) {
+    const ctx = state.ctx;
+    const n = Math.max(1, Math.ceil(op.text.length * t));
+    const shown = op.text.slice(0, n);
+    ctx.font = Math.round(op.size) + 'px ' + CHALK_FONT;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgb(' + op.color + ')';
+    ctx.globalAlpha = alpha * 0.18;
+    ctx.fillText(shown, op.x + op.size * 0.05, op.y + op.size * 0.05);
+    ctx.globalAlpha = alpha * 0.95;
+    ctx.fillText(shown, op.x, op.y);
+    ctx.globalAlpha = 1;
+  }
+
+  // Draws a step's ops; `elapsed` is ms into the step (Infinity = draw everything).
+  function drawOps(ops, elapsed, alpha) {
+    let start = 0;
+    for (const op of ops) {
+      const local = Math.min(1, Math.max(0, (elapsed - start) / op.dur));
+      if (local > 0) {
+        if (op.kind === 'text') drawChalkText(op, local, alpha);
+        else drawChalkStrokes(op, local, alpha);
+      }
+      start += op.dur;
+    }
+  }
+
+  function render(now) {
+    state.raf = 0;
+    if (!state.ctx || !state.lesson) return;
+    state.ctx.clearRect(0, 0, state.w, state.h);
+    for (let s = 0; s < state.i; s++) drawOps(state.cache[s] || [], Infinity, GHOST_ALPHA);
+    const elapsed = state.playing ? now - state.startedAt : state.pausedAt;
+    drawOps(state.ops, Math.min(elapsed, state.totalDur), 1);
+    if (!state.animDone && elapsed >= state.totalDur) {
+      state.animDone = true;
+      maybeAdvance();
+    }
+    if (!state.animDone) state.raf = window.requestAnimationFrame(render);
+  }
+
+  function ensureRaf() {
+    if (!state.raf) state.raf = window.requestAnimationFrame(render);
+  }
+
+  /* ================= TTS queue ================= */
+
+  function speakCurrent() {
+    clearTimeout(state.speechTimer);
+    const step = state.lesson && state.lesson.steps[state.i];
+    state.speechStarted = true;
+    state.speechDone = !step || !step.say || !('speechSynthesis' in window);
+    if (state.speechDone) { maybeAdvance(); return; }
+    try { window.speechSynthesis.cancel(); } catch (_e) {}
+    const utterance = new SpeechSynthesisUtterance(step.say);
+    utterance.rate = 1.02;
+    utterance.lang = ((typeof navigator !== 'undefined' && navigator.language) || 'en-US');
+    const done = () => {
+      state.speechDone = true;
+      state.speechTimer = 0;
+      maybeAdvance();
+    };
+    utterance.onend = done;
+    utterance.onerror = done;
+    // Fallback: some Chrome versions never fire onend (e.g. tab hidden).
+    state.speechTimer = setTimeout(done, step.say.length * 90 + 5000);
+    try { window.speechSynthesis.speak(utterance); } catch (_e) { done(); }
+  }
+
+  /* ================= step machine ================= */
+
+  function maybeAdvance() {
+    if (!state.playing || !state.lesson || state.finished) return;
+    if (!state.animDone || !state.speechDone) return;
+    if (state.i < state.lesson.steps.length - 1) gotoStep(state.i + 1);
+    else { state.finished = true; setPlaying(false); }
+  }
+
+  function gotoStep(n) {
+    const steps = state.lesson.steps;
+    state.i = Math.max(0, Math.min(steps.length - 1, n));
+    const step = steps[state.i];
+    state.ops = state.cache[state.i] || [];
+    state.totalDur = state.ops.reduce((a, op) => a + op.dur, 0) || 1;
+    state.animDone = false;
+    state.speechDone = false;
+    state.speechStarted = false;
+    state.finished = false;
+    state.sayEl.textContent = step.say;
+    state.countEl.textContent = (state.i + 1) + '/' + steps.length;
+    if (state.playing) {
+      state.startedAt = performance.now();
+      state.pausedAt = 0;
+      speakCurrent();
+      ensureRaf();
+    } else {
+      // Jumping while paused: show the finished step.
+      state.pausedAt = state.totalDur;
+      state.startedAt = performance.now() - state.totalDur;
+    }
+    render(performance.now());
+  }
+
+  function setPlaying(play) {
+    if (play === state.playing) return;
+    state.playing = play;
+    state.toggleBtn.textContent = play ? '⏸' : '▶';
+    if (play) {
+      state.startedAt = performance.now() - state.pausedAt;
+      if (!state.speechStarted) speakCurrent();
+      else { try { window.speechSynthesis.resume(); } catch (_e) {} }
+      ensureRaf();
+    } else {
+      state.pausedAt = Math.min(state.totalDur, performance.now() - state.startedAt);
+      try { if (state.speechStarted && !state.speechDone) window.speechSynthesis.pause(); } catch (_e) {}
+      if (state.raf) { window.cancelAnimationFrame(state.raf); state.raf = 0; }
+      render(performance.now());
+    }
+  }
+
+  /* ================= DOM (built programmatically — CSP-proof, no innerHTML) ================= */
+
+  function el(tag, className, id) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (id) node.id = id;
+    return node;
+  }
+
+  function buildDom() {
+    if (state.root) return;
+    state.root = el('div', null, ROOT_ID);
+    state.canvas = el('canvas', null, 'chalk-overlay-canvas');
+
+    state.pillEl = el('div', null, 'chalk-overlay-pill');
+
+    const controls = el('div', 'chalk-controls');
+    const prev = el('button');
+    prev.dataset.act = 'prev'; prev.title = 'Previous step'; prev.textContent = '⏮';
+    state.toggleBtn = el('button');
+    state.toggleBtn.dataset.act = 'toggle'; state.toggleBtn.title = 'Play / pause'; state.toggleBtn.textContent = '▶';
+    const next = el('button');
+    next.dataset.act = 'next'; next.title = 'Next step'; next.textContent = '⏭';
+    controls.append(prev, state.toggleBtn, next);
+
+    state.sayEl = el('div', null, 'chalk-overlay-say');
+    state.sayEl.textContent = '…';
+
+    const meta = el('div', 'chalk-meta');
+    state.countEl = el('span', null, 'chalk-overlay-count');
+    state.countEl.textContent = '–/–';
+    const close = el('button');
+    close.dataset.act = 'close'; close.title = 'Close overlay (Esc)'; close.textContent = '✕';
+    meta.append(state.countEl, close);
+
+    state.pillEl.append(controls, state.sayEl, meta);
+    state.root.append(state.canvas, state.pillEl);
+    document.documentElement.appendChild(state.root);
+
+    state.root.addEventListener('click', (event) => {
+      const target = event.target;
+      let action = null;
+      if (target && target.dataset && target.dataset.act) action = target.dataset.act;
+      else if (target && target.closest) {
+        const hit = target.closest('[data-act]');
+        if (hit && hit.dataset) action = hit.dataset.act;
+      }
+      if (!action) return;
+      if (action === 'close') closeOverlay();
+      else if (action === 'prev') gotoStep(state.i > 0 ? state.i - 1 : 0);
+      else if (action === 'next') {
+        if (state.lesson && state.i < state.lesson.steps.length - 1) gotoStep(state.i + 1);
+        else { state.finished = true; setPlaying(false); }
+      } else if (action === 'toggle') {
+        if (!state.playing && state.finished) {
+          state.playing = true;
+          state.toggleBtn.textContent = '⏸';
+          gotoStep(0); // replay from step 1, animating from the first stroke
+        } else {
+          setPlaying(!state.playing);
+        }
+      }
+    });
+
+    if (!state.resizeBound) {
+      state.resizeBound = true;
+      window.addEventListener('resize', () => {
+        if (state.root) { resize(); render(performance.now()); }
+      });
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && state.root) closeOverlay();
+      }, true);
+    }
+  }
+
+  function resize() {
+    if (!state.canvas) return;
+    state.w = window.innerWidth || 1280;
+    state.h = window.innerHeight || 720;
+    const dpr = window.devicePixelRatio || 1;
+    state.canvas.width = Math.round(state.w * dpr);
+    state.canvas.height = Math.round(state.h * dpr);
+    state.ctx = state.canvas.getContext('2d');
+    state.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (state.lesson) state.cache = state.lesson.steps.map(prepareStep);
+    state.ops = state.cache[state.i] || [];
+    state.totalDur = state.ops.reduce((a, op) => a + op.dur, 0) || 1;
+  }
+
+  function setPillMode(mode, tone) {
+    if (!state.pillEl) return;
+    if (mode === 'status') state.pillEl.classList.add('chalk-status');
+    else state.pillEl.classList.remove('chalk-status');
+    if (tone === 'error') state.pillEl.classList.add('chalk-error');
+    else state.pillEl.classList.remove('chalk-error');
+  }
+
+  /* ================= entry points (wire messages) ================= */
+
+  function startLesson(lesson, source) {
+    if (!lesson || !Array.isArray(lesson.steps) || lesson.steps.length === 0) return;
+    clearTimeout(state.statusTimer);
+    state.lesson = { title: lesson.title || 'Chalk lesson', steps: lesson.steps };
+    state.source = source || 'live';
+    buildDom();
+    resize();
+    setPillMode('player');
+    state.playing = true;
+    state.toggleBtn.textContent = '⏸';
+    gotoStep(0); // fresh lesson: the playing branch animates from the first stroke
+  }
+
+  function showStatus(message) {
+    buildDom();
+    resize();
+    setPillMode('status', message && message.tone);
+    state.lesson = null; // status mode has no lesson running
+    state.sayEl.textContent = (message && message.text) || '…';
+    if (state.raf) { window.cancelAnimationFrame(state.raf); state.raf = 0; }
+    if (state.ctx) state.ctx.clearRect(0, 0, state.w, state.h);
+    clearTimeout(state.statusTimer);
+    state.statusTimer = setTimeout(() => { if (!state.lesson) closeOverlay(); }, 20000);
+  }
+
+  function closeOverlay() {
+    if (state.raf) { window.cancelAnimationFrame(state.raf); state.raf = 0; }
+    clearTimeout(state.speechTimer);
+    clearTimeout(state.statusTimer);
+    try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (_e) {}
+    if (state.root) state.root.remove();
+    state.root = state.canvas = state.ctx = state.pillEl = null;
+    state.sayEl = state.countEl = state.toggleBtn = null;
+    state.lesson = null;
+    state.cache = [];
+    state.ops = [];
+    state.playing = false;
+    state.finished = false;
+    state.i = 0;
+  }
+
+  chrome.runtime.onMessage.addListener((message) => {
+    if (!message || typeof message.type !== 'string') return;
+    switch (message.type) {
+      case 'SHOW_STATUS': showStatus(message); break;
+      case 'RENDER_STEPS': startLesson(message.lesson, message.source); break;
+      case 'HIDE_OVERLAY': closeOverlay(); break;
+    }
+  });
+})();
