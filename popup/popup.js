@@ -35,6 +35,14 @@ async function init() {
   if (baseUrl) baseUrlInput.value = baseUrl;
   if (model) modelInput.value = model;
   showBudget(tokensUsed);
+
+  // Show which config is actually live (hardcoded file vs popup) — the key
+  // itself is never returned, only its presence.
+  chrome.runtime.sendMessage({ type: 'GET_CONFIG' }).then((cfg) => {
+    if (cfg && cfg.hasKey) {
+      keyState.textContent = '✓ Key active (' + cfg.source + ') · ' + cfg.baseUrl + ' · ' + cfg.model;
+    }
+  }).catch(() => {});
   keyInput.addEventListener('change', saveSettings);
   baseUrlInput.addEventListener('change', saveSettings);
   modelInput.addEventListener('change', saveSettings);

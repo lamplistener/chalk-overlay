@@ -10,19 +10,44 @@
 // Architecture rule: the service worker never touches the DOM; content.js never
 // calls the LLM. They only talk through the wire messages in README.md.
 
-import { callVisionLLM, parseSteps, TOKEN_BUDGET_LIMIT } from './ai/api.js';
+import { callVisionLLM, parseSteps, TOKEN_BUDGET_LIMIT, DEFAULT_BASE_URL, DEFAULT_MODEL } from './ai/api.js';
 import { DEMO_STEPS } from './ai/demo-lesson.js';
 
 const SCRIPT_FILES = ['content.js']; // overlay.css is fetched by content.js into its Shadow DOM
 
 /* Optional hardcoded config: ai/config.local.js is gitignored so personal keys
-   never reach the public repo. Fresh clones won't have the file — that's fine. */
+   never reach the public repo. Fresh clones won't have the file — that's fine.
+   NOTE: dynamic import() is disallowed on ServiceWorkerGlobalScope by the HTML
+   spec (w3c/ServiceWorker#1356), so the file is fetched as text and parsed. */
+function parseLocalConfig(text) {
+  const grab = (name) => {
+    const m = new RegExp("export\\s+const\\s+" + name + "\\s*=\\s*['\"]([^'\"]*)['\"]").exec(text || '');
+    return m ? m[1].trim() : '';
+  };
+  return { apiKey: grab('apiKey'), baseUrl: grab('baseUrl'), model: grab('model') };
+}
+
 let localConfigPromise = null;
 function loadLocalConfig() {
   if (!localConfigPromise) {
-    localConfigPromise = import('./ai/config.local.js').catch(() => ({}));
+    localConfigPromise = fetch(chrome.runtime.getURL('ai/config.local.js'))
+      .then((response) => (response && response.ok ? response.text() : ''))
+      .then((text) => parseLocalConfig(text))
+      .catch(() => ({ apiKey: '', baseUrl: '', model: '' }));
   }
   return localConfigPromise;
+}
+
+/* Effective config for the popup display — never exposes the key itself. */
+async function getEffectiveConfig() {
+  const stored = await chrome.storage.local.get(['apiKey', 'baseUrl', 'model']);
+  const local = await loadLocalConfig();
+  return {
+    hasKey: !!(stored.apiKey || local.apiKey),
+    source: stored.apiKey ? 'popup' : local.apiKey ? 'ai/config.local.js' : 'none',
+    baseUrl: stored.baseUrl || local.baseUrl || DEFAULT_BASE_URL,
+    model: stored.model || local.model || DEFAULT_MODEL
+  };
 }
 
 /* ---------- helpers ---------- */
@@ -163,6 +188,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           break;
         case 'DEMO_MODE':
           sendResponse(await runDemo());
+          break;
+        case 'GET_CONFIG':
+          sendResponse(await getEffectiveConfig());
           break;
         default:
           sendResponse({ ok: false, error: 'background.js: unknown message type ' + JSON.stringify(message && message.type) });

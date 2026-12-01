@@ -1,8 +1,8 @@
 // ChalkOverlay — Vision LLM fetch wrapper + defensive steps[] parser.
 // Plain native ES module imported by the MV3 service worker. No build step, no deps.
 
-const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
-const DEFAULT_MODEL = 'gpt-4o-mini';
+export const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
+export const DEFAULT_MODEL = 'gpt-4o-mini';
 
 // The steps[] contract v1 (authoritative human-readable copy in README.md).
 const SYSTEM_PROMPT = [

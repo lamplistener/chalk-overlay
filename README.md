@@ -88,6 +88,7 @@ Optional on every op: `color` (hex, default `#ffffff`) and `w` (stroke-width mul
 | direction | message | payload |
 |---|---|---|
 | popup → background | `EXPLAIN_SLIDE` / `DEMO_MODE` | `{ type }` → reply `{ ok, stepCount, title?, error? }` |
+| popup → background | `GET_CONFIG` | `{ type }` → `{ hasKey, source, baseUrl, model }` — never the key itself |
 | keyboard → background | `commands` (`Alt+Shift+E`) | fires the same pipeline as `EXPLAIN_SLIDE`, no popup needed |
 | background → tab | `SHOW_STATUS` | `{ type, text, tone?: 'error' }` — "Reading the slide…", errors |
 | background → tab | `RENDER_STEPS` | `{ type, lesson, source: 'live' \| 'demo' }` |
