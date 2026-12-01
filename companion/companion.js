@@ -37,6 +37,7 @@
     walkRaf: 0, clickTimer: 0, bubbleTimer: 0, escBound: false,
     snipActive: false, snipStart: null,
     drag: null, suppressClick: false, idleCorner: null,
+    chatOpen: false, chatShifted: false, chatObserver: null, chatBodyObserver: null,
     vizW: 0, vizH: 0,
     viz: {
       kind: null, raf: 0, alpha: 1, animT0: 0, animT: 1,
@@ -127,6 +128,7 @@
     // single from double. Pointer events handle drag-to-snap.
     state.host.addEventListener('click', onClick);
     bindDrag();
+    watchChatBar(); // the teacher dodges the right chat bar when it opens
 
     if (!state.escBound) {
       state.escBound = true;
@@ -252,6 +254,82 @@
     if (state.bubble) state.bubble.classList.remove('show');
   }
 
+  /* ================= chat-bar awareness ================= */
+
+  // The right chat bar (chat.js) slides via transform on #chalk-chat-root.
+  // While it is open, every right-side target — lesson walks, corner snaps,
+  // drags, the idle return — clamps to sit BESIDE the bar instead of under
+  // it (user request); an idle teacher steps aside when it opens and returns
+  // to his corner when it closes.
+  function chatBarOpen() {
+    try {
+      const host = document.getElementById('chalk-chat-root');
+      if (!host) return false;
+      return !/105%/.test(String(host.style.transform || ''));
+    } catch (_e) { return false; }
+  }
+
+  function chatBarWidth() {
+    try {
+      const host = document.getElementById('chalk-chat-root');
+      if (host) {
+        const r = host.getBoundingClientRect();
+        if (r.width > 40) return r.width;
+      }
+    } catch (_e) {}
+    return 320;
+  }
+
+  // Right clamp for the teacher: leave room for an open chat bar.
+  function maxXForChat(w) {
+    if (!chatBarOpen()) return Math.max(8, w - ICON - 8);
+    return Math.max(8, w - chatBarWidth() - ICON - 14);
+  }
+
+  function watchChatBar() {
+    const react = () => {
+      const open = chatBarOpen();
+      if (open === state.chatOpen) return;
+      state.chatOpen = open;
+      if (state.walkRaf) return; // mid-walk: the clamp handles the next walk
+      const w = window.innerWidth || 1280;
+      const h = window.innerHeight || 720;
+      const corner = state.idleCorner || cornerTarget('bottom-right');
+      const tx = corner.x * w - ICON / 2;
+      const ty = corner.y * h - ICON / 2;
+      const atIdle = Math.hypot(state.pos.x - tx, state.pos.y - ty) < 90 || state.chatShifted;
+      if (!atIdle) return; // teaching mid-lesson: future walks clamp anyway
+      if (open) {
+        state.chatShifted = true;
+        walkTo(corner.x, corner.y); // the chat-aware clamp parks him beside the bar
+      } else if (state.chatShifted) {
+        state.chatShifted = false;
+        walkTo(corner.x, corner.y); // bar closed: back to the real corner
+      }
+    };
+    const attach = () => {
+      const host = document.getElementById('chalk-chat-root');
+      if (!host || state.chatObserver) return;
+      try {
+        state.chatObserver = new MutationObserver(react);
+        state.chatObserver.observe(host, { attributes: true, attributeFilter: ['style'] });
+        // The chat host is built + opened in one synchronous block, so the
+        // body childList callback can attach AFTER the transform already
+        // reads open — react once now to catch that first open.
+        react();
+      } catch (_e) { /* observer best-effort */ }
+    };
+    try {
+      state.chatBodyObserver = new MutationObserver(attach);
+      // Both hosts (#chalk-companion-root, #chalk-chat-root) are appended to
+      // document.documentElement, NOT document.body — observe the root (and
+      // body for safety) so the chat host's lazy creation is actually seen.
+      state.chatBodyObserver.observe(document.documentElement, { childList: true });
+      state.chatBodyObserver.observe(document.body, { childList: true });
+      attach();
+    } catch (_e) { /* observer best-effort */ }
+  }
+
   /* ================= walk ================= */
 
   // Snap zones: released above 35% of the viewport height -> top row,
@@ -334,7 +412,7 @@
       }
       const w = window.innerWidth || 1280;
       const h = window.innerHeight || 720;
-      state.pos.x = clampNum(event.clientX - ICON / 2, 8, Math.max(8, w - ICON - 8));
+      state.pos.x = clampNum(event.clientX - ICON / 2, 8, maxXForChat(w));
       state.pos.y = clampNum(event.clientY - ICON / 2, 8, Math.max(8, h - ICON - 8));
       state.host.style.left = Math.round(state.pos.x) + 'px';
       state.host.style.top = Math.round(state.pos.y) + 'px';
@@ -361,7 +439,7 @@
     build();
     const w = window.innerWidth || 1280;
     const h = window.innerHeight || 720;
-    const toX = clampNum(nx * w - ICON / 2, 8, Math.max(8, w - ICON - 8));
+    const toX = clampNum(nx * w - ICON / 2, 8, maxXForChat(w));
     const toY = clampNum(ny * h - ICON / 2, 8, Math.max(8, h - ICON - 8));
     if (state.walkRaf) window.cancelAnimationFrame(state.walkRaf);
     const fromX = state.pos.x;
