@@ -1,0 +1,101 @@
+# ChalkOverlay — team contract (v2: companion mode)
+
+Zero-build rules (non-negotiable): vanilla JS/CSS/HTML only — no bundler, no npm,
+no framework, no CDN. The service worker is a native ES module. Content scripts
+are CLASSIC scripts injected in order via `chrome.scripting.executeScript` — they
+share the isolated world, so `window.ChalkOverlay` is the shared bus. If a change
+needs a build step, the change is wrong.
+
+## File ownership (do not cross these lines)
+
+| Owner | Files |
+|---|---|
+| tech-lead | manifest.json, background.js, content.js, ai/api.js, overlay.css, README.md, CONTRACT.md |
+| @ui-bot | companion/companion.js, companion/chat.js, companion/companion.css, companion/teacher.png |
+| @prompt | ai/prompts.js |
+| @backend | ai/chat.js |
+
+Rules: edit ONLY your files. Do NOT run git — leave changes in the working tree;
+the tech lead integrates and commits. Verify with `node --check <file>`.
+
+## steps[] v2 (additive to v1 — v1 fields all remain valid)
+
+Each step may now ALSO carry:
+
+- `"moveTo": {"x": 0.5, "y": 0.62}` — the companion walks here (normalized 0–1
+  of the viewport) while this step plays.
+- `"viz"` — a structured diagram rendered on the companion's own layer (NOT the
+  chalk canvas). Object with a `type`:
+  - `{"type":"array","items":[23,5,42,16],"highlight":[1],"swap":[0,1],"compare":[2,3],"note":"pivot=42"}`
+    — array cells; `highlight`/`compare` tint cells, `swap` animates a swap this
+    step, `note` shows a small label. Perfect for sorting/searching algorithms.
+  - `{"type":"arrows","ops":[{"x1":0.3,"y1":0.5,"x2":0.5,"y2":0.4,"half":true,"label":"e⁻","bend":0.2}]}`
+    — reaction-mechanism arrows on the slide. `half:true` = organic "curly"
+    half-arrow (electron pair), `bend` −1..1 = curvature, optional `label` sits
+    near the midpoint.
+
+v1 `draw` ops (circle/rect/arrow/line/underline/text on the chalk canvas) are
+unchanged. v2 fields are optional per step; the parser keeps them when present.
+
+## Wire messages (v2 additions)
+
+| direction | message | payload |
+|---|---|---|
+| content → bg | `CHAT_SEND` | `{type, text, history:[{role,content},…]}` → reply `{ok, text?, error?}` |
+| content → bg | `CLARIFY_START` | `{type, rect:{x,y,w,h}, dpr}` (rect in viewport CSS px) → reply `{ok, text?, error?}` |
+
+(Reply comes back through the same `sendMessage` promise — no tab broadcast.)
+
+## window.ChalkOverlay bus (content.js owns it; companion/chat subscribe)
+
+- `ChalkOverlay.on('step', cb({step, index, total}))` — fires on every step
+  change; `step` includes v1 `say`/`draw` plus v2 `moveTo`/`viz` when present.
+- `ChalkOverlay.on('lessonEnd', cb())`
+- `ChalkOverlay.on('status', cb({text, tone}))`
+- `ChalkOverlay.on('clarifyResult', cb({answer} | {error}))`
+- `ChalkOverlay.chat.send(text)` → `Promise<string>` (rejects on error).
+  History is kept in `ChalkOverlay.chat.history` (capped at 20).
+- `ChalkOverlay.clarify.submit(rect)` — sends `CLARIFY_START` for you.
+
+## Interfaces to implement
+
+**ai/prompts.js (@prompt)** — export three plain strings:
+- `LESSON_V2_SYSTEM` — the slide-tutor system prompt: v1 steps JSON spec plus
+  `moveTo` + `viz` (schemas above), with few-shot examples for (a) a binary
+  search array lesson and (b) an acid-catalyzed hydration mechanism with
+  half-arrows. Must emit JSON only.
+- `SHORT_CHAT_SYSTEM` — companion chat persona: friendly teacher, answers in
+  1–2 short sentences, no full lessons unless explicitly asked.
+- `CLARIFY_SYSTEM` — given the user's highlighted screenshot region, answer
+  directly and briefly what's confusing about it.
+
+**ai/chat.js (@backend)** — native ES module, imports allowed from `./api.js`
+and `./prompts.js`:
+- `export async function chatShort({apiKey, baseUrl, model, messages})` → `{text}`
+  — plain chat completion (no image), short max_tokens.
+- `export async function clarifyRegion({apiKey, baseUrl, model, imageBase64, rect, dpr})`
+  → `{text}` — crop the JPEG (rect is CSS px; scale by dpr) with
+  `OffscreenCanvas`/`createImageBitmap` in the service worker, then ask the
+  vision model with `CLARIFY_SYSTEM`. Pass prompts to `callVisionLLM` via its
+  optional `systemPrompt` option.
+
+**companion/*.js (@ui-bot)** — classic scripts, loaded after content.js:
+- Floating teacher icon (`companion/teacher.png`, ~56px, bottom-right, gentle
+  idle bob, own Shadow DOM host, `pointer-events:auto`, z-index 2147483647).
+- Speech bubble ABOVE the icon showing `step.say` during lessons.
+- Walk animation to `step.moveTo` (ease-in-out, ~700ms, requestAnimationFrame).
+- Viz layer: own canvas in the companion's shadow root, ABOVE the chalk canvas —
+  renders `step.viz` (array cells with highlight/swap/compare animation, arrows
+  with half-arrowheads). Redraw per step; fade old states.
+- Single click → open the chat sidebar. Double click → snipping mode (dim the
+  page, crosshair drag) → on release call `ChalkOverlay.clarify.submit(rect)`.
+- Chat sidebar: right-side ~320px panel, own shadow root, message list + input,
+  sends via `ChalkOverlay.chat.send(text)`, shows `clarifyResult` answers too.
+  Styles from `companion/companion.css` (fetch via `chrome.runtime.getURL` — it
+  is web-accessible).
+- Known constraint: capture needs activeTab, which a page dblclick can't grant —
+  if clarify errors with a capture message, show "click the toolbar icon once
+  to enable capture, then double-click me again" in the bubble.
+
+The teacher icon PNG is supplied by the user at `companion/teacher.png`
+(placeholder currently in place).

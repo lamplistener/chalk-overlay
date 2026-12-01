@@ -18,6 +18,47 @@
   if (window.__chalkOverlayLoaded) return; // re-injection guard
   window.__chalkOverlayLoaded = true;
 
+  // ---- shared bus: companion/chat modules (injected after content.js)
+  // subscribe to these events and call these APIs. See CONTRACT.md. ----
+  const busListeners = { step: [], lessonEnd: [], status: [], clarifyResult: [] };
+  const emit = (name, payload) => {
+    for (const cb of busListeners[name]) {
+      try { cb(payload); } catch (_e) { /* a subscriber bug must not kill the lesson */ }
+    }
+  };
+  const chatHistory = [];
+  window.ChalkOverlay = {
+    on(name, cb) { if (busListeners[name]) busListeners[name].push(cb); },
+    chat: {
+      get history() { return chatHistory; },
+      send(text) {
+        return new Promise((resolve, reject) => {
+          chrome.runtime.sendMessage({ type: 'CHAT_SEND', text, history: chatHistory.slice(-20) })
+            .then((reply) => {
+              if (reply && reply.ok) {
+                chatHistory.push({ role: 'user', content: String(text) }, { role: 'assistant', content: reply.text });
+                resolve(reply.text);
+              } else {
+                reject(new Error((reply && reply.error) || 'chat failed'));
+              }
+            })
+            .catch(reject);
+        });
+      }
+    },
+    clarify: {
+      submit(rect) {
+        chrome.runtime.sendMessage({ type: 'CLARIFY_START', rect: rect, dpr: window.devicePixelRatio || 1 })
+          .then((reply) => {
+            emit('clarifyResult', reply && reply.ok
+              ? { answer: reply.text }
+              : { error: (reply && reply.error) || 'clarify failed' });
+          })
+          .catch((err) => { emit('clarifyResult', { error: String((err && err.message) || err) }); });
+      }
+    }
+  };
+
   const ROOT_ID = 'chalk-overlay-root';
   const CHALK_FONT = '"Segoe Print", "Bradley Hand", "Comic Sans MS", "Chalkboard SE", cursive';
   const GHOST_ALPHA = 0.26; // faded marks left by previous steps
@@ -407,7 +448,7 @@
     if (!state.playing || !state.lesson || state.finished) return;
     if (!state.animDone || !state.speechDone) return;
     if (state.i < state.lesson.steps.length - 1) gotoStep(state.i + 1);
-    else { state.finished = true; setPlaying(false); }
+    else { state.finished = true; emit('lessonEnd'); setPlaying(false); }
   }
 
   function gotoStep(n) {
@@ -422,6 +463,7 @@
     state.finished = false;
     state.sayEl.textContent = step.say;
     state.countEl.textContent = (state.i + 1) + '/' + steps.length;
+    emit('step', { step: step, index: state.i, total: steps.length }); // companion bus (v2)
     if (state.playing) {
       state.startedAt = performance.now();
       state.pausedAt = 0;
@@ -591,6 +633,7 @@
     setPillMode('status', message && message.tone);
     state.lesson = null; // status mode has no lesson running
     state.sayEl.textContent = (message && message.text) || '…';
+    emit('status', { text: (message && message.text) || '…', tone: message && message.tone });
     if (state.raf) { window.cancelAnimationFrame(state.raf); state.raf = 0; }
     if (state.ctx) state.ctx.clearRect(0, 0, state.w, state.h);
     clearTimeout(state.statusTimer);
@@ -613,6 +656,7 @@
     state.playing = false;
     state.finished = false;
     state.i = 0;
+    emit('lessonEnd'); // companion bus (v2)
   }
 
   chrome.runtime.onMessage.addListener((message) => {

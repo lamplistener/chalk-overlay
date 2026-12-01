@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ChalkOverlay",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "AI chalk tutor: screenshots your slide, explains it with chalk-style drawings and voice — right on the page.",
   "permissions": ["activeTab", "scripting", "storage"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
@@ -31,7 +31,7 @@
   },
   "web_accessible_resources": [
     {
-      "resources": ["overlay.css", "audio/*.mp3"],
+      "resources": ["overlay.css", "audio/*.mp3", "companion/*"],
       "matches": ["<all_urls>"]
     }
   ]

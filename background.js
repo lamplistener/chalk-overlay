@@ -12,8 +12,11 @@
 
 import { callVisionLLM, parseSteps, TOKEN_BUDGET_LIMIT, DEFAULT_BASE_URL, DEFAULT_MODEL } from './ai/api.js';
 import { DEMO_STEPS } from './ai/demo-lesson.js';
+import { chatShort, clarifyRegion } from './ai/chat.js';
 
-const SCRIPT_FILES = ['content.js']; // overlay.css is fetched by content.js into its Shadow DOM
+// Injected in order — classic scripts share the isolated world, so the
+// companion modules can use the window.ChalkOverlay bus set up by content.js.
+const SCRIPT_FILES = ['content.js', 'companion/companion.js', 'companion/chat.js'];
 
 /* Optional hardcoded config: ai/config.local.js is gitignored so personal keys
    never reach the public repo. Fresh clones won't have the file — that's fine.
@@ -209,6 +212,12 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         case 'GET_CONFIG':
           sendResponse(await getEffectiveConfig());
           break;
+        case 'CHAT_SEND':
+          sendResponse(await handleChat(message));
+          break;
+        case 'CLARIFY_START':
+          sendResponse(await handleClarify(message));
+          break;
         default:
           sendResponse({ ok: false, error: 'background.js: unknown message type ' + JSON.stringify(message && message.type) });
       }
@@ -228,3 +237,49 @@ chrome.commands.onCommand.addListener((command) => {
     console.error('[ChalkOverlay] explain-slide command failed:', (err && err.message) || err);
   });
 });
+
+/* ---------- companion mode: chat + clarify (LLM calls in ai/chat.js) ---------- */
+
+// Same precedence as explainLiveSlide: popup storage > gitignored local file.
+async function currentLLMConfig() {
+  const stored = await chrome.storage.local.get(['apiKey', 'baseUrl', 'model']);
+  const local = await loadLocalConfig();
+  return {
+    apiKey: stored.apiKey || local.apiKey || '',
+    baseUrl: stored.baseUrl || local.baseUrl || '',
+    model: stored.model || local.model || ''
+  };
+}
+
+async function handleChat(message) {
+  const cfg = await currentLLMConfig();
+  if (!cfg.apiKey) return { ok: false, error: 'No API key — set it in the popup or ai/config.local.js.' };
+  try {
+    const result = await chatShort({ apiKey: cfg.apiKey, baseUrl: cfg.baseUrl, model: cfg.model, messages: message.history || [] });
+    return { ok: true, text: result.text };
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err) };
+  }
+}
+
+async function handleClarify(message) {
+  const cfg = await currentLLMConfig();
+  if (!cfg.apiKey) return { ok: false, error: 'No API key — set it in the popup or ai/config.local.js.' };
+  try {
+    // captureVisibleTab needs activeTab (granted by opening the popup /
+    // firing the command on this tab) or a host permission.
+    const dataUrl = await chrome.tabs.captureVisibleTab(null, { format: 'jpeg', quality: 80 });
+    const imageBase64 = String(dataUrl).split(',')[1];
+    const result = await clarifyRegion({
+      apiKey: cfg.apiKey, baseUrl: cfg.baseUrl, model: cfg.model,
+      imageBase64, rect: message.rect, dpr: message.dpr
+    });
+    return { ok: true, text: result.text };
+  } catch (err) {
+    const message_ = String((err && err.message) || err);
+    if (/activeTab|all_urls/i.test(message_)) {
+      return { ok: false, error: 'Capture needs one toolbar-icon click on this tab first, then double-click me again.' };
+    }
+    return { ok: false, error: message_ };
+  }
+}

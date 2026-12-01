@@ -31,7 +31,7 @@ export const TOKEN_BUDGET_LIMIT = 100_000_000;
  * Calls an OpenAI-compatible /chat/completions endpoint with the screenshot.
  * Returns the raw assistant text — parse it with parseSteps().
  */
-export async function callVisionLLM({ apiKey, baseUrl, model, imageBase64 }) {
+export async function callVisionLLM({ apiKey, baseUrl, model, imageBase64, systemPrompt }) {
   const url = String(baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '') + '/chat/completions';
   const response = await fetch(url, {
     method: 'POST',
@@ -44,7 +44,7 @@ export async function callVisionLLM({ apiKey, baseUrl, model, imageBase64 }) {
       temperature: 0.3,
       max_tokens: 1400,
       messages: [
-        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'system', content: systemPrompt || SYSTEM_PROMPT },
         {
           role: 'user',
           content: [
@@ -142,7 +142,17 @@ function validateLesson(json) {
       const normalized = normalizeOp(op);
       if (normalized) draw.push(normalized);
     }
-    steps.push({ id: step.id != null ? step.id : i + 1, say, draw });
+    const out = { id: step.id != null ? step.id : i + 1, say, draw };
+    // v2 (companion mode): optional movement target + structured viz — kept
+    // for the companion layer, rendered by companion/companion.js.
+    const move = step && step.moveTo;
+    if (move && Number.isFinite(Number(move.x)) && Number.isFinite(Number(move.y))) {
+      out.moveTo = { x: clamp01(Number(move.x)), y: clamp01(Number(move.y)) };
+    }
+    if (step && step.viz && typeof step.viz === 'object' && typeof step.viz.type === 'string') {
+      out.viz = step.viz; // the companion renderer validates per viz type
+    }
+    steps.push(out);
   }
 
   return {
