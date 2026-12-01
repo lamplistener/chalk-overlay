@@ -92,36 +92,95 @@ export async function callVisionLLM({ apiKey, baseUrl, model, imageBase64, syste
 export const DEFAULT_TTS_MODEL = 'ilmu-tts-v2.1';
 export const DEFAULT_TTS_VOICE = 'voice_1';
 
+// Chemistry speech for TTS: the model writes formulas ("Br2") and the voice
+// reads them literally ("Br two"). Expand the names a lecturer would SAY.
+// This only touches spoken text — on-screen formulas stay as written.
+const CHEM_SPEECH = [
+  [/Br\s?2|Br\s?₂/gi, 'bromine'],
+  [/Cl\s?2|Cl\s?₂/gi, 'chlorine'],
+  [/F\s?2|F\s?₂/gi, 'fluorine'],
+  [/I\s?2|I\s?₂/gi, 'iodine'],
+  [/H\s?2\s?O|H₂O/gi, 'water'],
+  [/CO\s?2|CO₂/gi, 'carbon dioxide'],
+  [/H2SO4|H₂SO₄/gi, 'sulfuric acid'],
+  [/NaOH/gi, 'sodium hydroxide'],
+  [/\be\s?[−\-⁻](?![A-Za-z])/g, 'electron'],
+  [/⁺/g, ' plus'],
+  [/⁻/g, ' minus'],
+  [/\bH\+/g, 'H plus'],
+  [/\bCl\+/g, 'Cl plus'],
+  [/\bCl\s?[-−](?![A-Za-z])/g, 'Cl minus'],
+  [/\bBr\s?[-−](?![A-Za-z])/g, 'Br minus']
+];
+
+export function speakableChemistry(text) {
+  let out = String(text == null ? '' : text);
+  for (const [re, to] of CHEM_SPEECH) out = out.replace(re, to);
+  return out;
+}
+
+// Split text at sentence boundaries into ~maxLen chunks (never mid-word).
+function splitSentences(text, maxLen) {
+  const parts = String(text).split(/(?<=[.!?…])\s+/);
+  const chunks = [];
+  let cur = '';
+  for (const p of parts) {
+    if (cur && (cur.length + p.length + 1) > maxLen) { chunks.push(cur); cur = p; }
+    else cur = cur ? cur + ' ' + p : p;
+    while (cur.length > maxLen * 2) { // a single runaway sentence: hard-split
+      chunks.push(cur.slice(0, maxLen * 2));
+      cur = cur.slice(maxLen * 2);
+    }
+  }
+  if (cur) chunks.push(cur);
+  return chunks.length ? chunks : [''];
+}
+
 export async function synthesizeSpeech({ apiKey, baseUrl, model, voice, text }) {
   const url = String(baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '') + '/audio/speech';
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: 'Bearer ' + apiKey
-    },
-    body: JSON.stringify({
-      model: model || DEFAULT_TTS_MODEL,
-      voice: voice || DEFAULT_TTS_VOICE,
-      input: String(text || ''),
-      response_format: 'mp3'
-    })
-  });
-  if (!response.ok) {
-    const detail = (await response.text()).slice(0, 300);
-    throw new Error('TTS endpoint returned HTTP ' + response.status + ': ' + detail);
+  // Providers truncate long single-request inputs (user: "voice cut off
+  // after a certain point") — split at sentence boundaries and concatenate
+  // the returned MP3 frames, so the whole narration is spoken.
+  const chunks = splitSentences(speakableChemistry(text), 220);
+  const buffers = [];
+  for (const chunk of chunks) {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + apiKey
+      },
+      body: JSON.stringify({
+        model: model || DEFAULT_TTS_MODEL,
+        voice: voice || DEFAULT_TTS_VOICE,
+        input: chunk,
+        response_format: 'mp3'
+      })
+    });
+    if (!response.ok) {
+      const detail = (await response.text()).slice(0, 300);
+      throw new Error('TTS endpoint returned HTTP ' + response.status + ': ' + detail);
+    }
+    const mime = String(response.headers.get('Content-Type') || 'audio/mpeg');
+    if (!/audio|octet-stream/i.test(mime)) {
+      throw new Error('TTS endpoint returned ' + mime + ' instead of audio.');
+    }
+    if (buffers.length === 0) {
+      buffers.push({ bytes: new Uint8Array(await response.arrayBuffer()), mime: mime });
+    } else {
+      buffers.push({ bytes: new Uint8Array(await response.arrayBuffer()), mime: buffers[0].mime });
+    }
   }
-  const mime = String(response.headers.get('Content-Type') || 'audio/mpeg');
-  if (!/audio|octet-stream/i.test(mime)) {
-    throw new Error('TTS endpoint returned ' + mime + ' instead of audio.');
-  }
-  const bytes = new Uint8Array(await response.arrayBuffer());
+  const total = buffers.reduce((a, b) => a + b.bytes.length, 0);
+  const bytes = new Uint8Array(total);
+  let off = 0;
+  for (const b of buffers) { bytes.set(b.bytes, off); off += b.bytes.length; }
   // Chunked base64 — btoa chokes on very large strings.
   let binary = '';
   for (let i = 0; i < bytes.length; i += 8192) {
     binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
   }
-  return { audioBase64: btoa(binary), mimeType: /audio/i.test(mime) ? mime : 'audio/mpeg' };
+  return { audioBase64: btoa(binary), mimeType: /audio/i.test(buffers[0].mime) ? buffers[0].mime : 'audio/mpeg' };
 }
 
 const KNOWN_TYPES = new Set(['circle', 'rect', 'arrow', 'line', 'underline', 'text', 'highlighter']);

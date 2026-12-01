@@ -477,7 +477,9 @@
       };
       Promise.race([
         chrome.runtime.sendMessage({ type: 'TTS_SYNTH', text: step.say }),
-        new Promise((resolve) => setTimeout(() => resolve(null), 15000))
+        // The guard must scale with narration length: chunked synthesis of a
+        // long step (several sentence POSTs) legitimately takes 15-40s.
+        new Promise((resolve) => setTimeout(() => resolve(null), 15000 + Math.min(30000, String(step.say || '').length * 40)))
       ])
         .then((reply) => {
           if (settled || state.speechDone || state.i !== stepIndex) return;
@@ -757,14 +759,52 @@
     emit('lessonEnd'); // companion bus (v2)
   }
 
-  // Full-page text for LLM context: the viewport screenshot alone misses
-  // everything above/below the fold. Capped at ~6000 chars of innerText.
-  function sendPageText(sendResponse) {
-    let text = '';
+  // Full-page text for LLM context, readability-style (user: "parse it so
+  // it becomes readable for the AI"): raw innerText is soup — nav menus,
+  // sidebars, buttons. Extract the article PROSE instead: prefer semantic
+  // containers, then walk content elements in reading order, skipping page
+  // chrome. Capped at ~6000 chars.
+  function readablePageText() {
     try {
-      text = String(document.body ? document.body.innerText : '').replace(/\s+\n/g, '\n').trim();
-    } catch (_e) { /* never block the pipeline */ }
-    sendResponse({ ok: true, text: text.slice(0, 6000) });
+      let root = null;
+      let bestLen = 0;
+      const cands = document.querySelectorAll('article, main, [role="main"], .content, #content, .entry-content, .post-content');
+      for (const el of cands) {
+        const len = el.textContent ? el.textContent.length : 0;
+        if (len > bestLen) { bestLen = len; root = el; }
+      }
+      if (!root || bestLen < 400) root = document.body;
+      const SKIP = new Set(['NAV', 'HEADER', 'FOOTER', 'ASIDE', 'SCRIPT', 'STYLE', 'BUTTON', 'SELECT', 'FORM', 'NOSCRIPT']);
+      const out = [];
+      const walk = (el) => {
+        for (const node of el.childNodes) {
+          if (node.nodeType === 3) { // text node
+            const t = String(node.nodeValue || '').replace(/\s+/g, ' ').trim();
+            if (t.length > 1) out.push(t);
+          } else if (node.nodeType === 1) {
+            const tag = node.tagName;
+            if (SKIP.has(tag)) continue;
+            if (tag === 'IMG') {
+              const alt = String(node.getAttribute && node.getAttribute('alt') || '').trim();
+              if (alt) out.push('[figure: ' + alt + ']');
+              continue;
+            }
+            const isBlock = /^(P|H1|H2|H3|H4|H5|H6|LI|FIGCAPTION|BLOCKQUOTE|TD|TR|DIV|SECTION|ARTICLE)$/.test(tag);
+            if (isBlock) { walk(node); out.push('\n'); }
+            else walk(node);
+          }
+        }
+      };
+      walk(root);
+      return out.join(' ').replace(/\s*\n\s*/g, '\n').replace(/\n{2,}/g, '\n').replace(/[ \t]{2,}/g, ' ').trim();
+    } catch (_e) {
+      try { return String(document.body ? document.body.innerText : '').trim(); } catch (_e2) { return ''; }
+    }
+  }
+
+  function sendPageText(sendResponse) {
+    const text = readablePageText().slice(0, 6000);
+    sendResponse({ ok: true, text: text });
   }
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {

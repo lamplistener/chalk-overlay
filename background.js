@@ -306,6 +306,21 @@ async function handleClarify(message) {
   const cfg = await currentLLMConfig();
   if (!cfg.apiKey) return { ok: false, error: 'No API key — set it in the popup or ai/config.local.js.' };
   try {
+    // Live status while the dragged region is scanned + the lesson is built
+    // (user report: the box showed nothing after dragging). Inject first so
+    // SHOW_STATUS has a pill to land on — same flow as the explain path.
+    let statusTabId = null;
+    try {
+      const [at] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      statusTabId = at && at.id;
+    } catch (_e) { /* status is best-effort */ }
+    if (statusTabId != null) {
+      try {
+        await injectOverlay(statusTabId);
+        await postToTab(statusTabId, { type: 'HIDE_OVERLAY' });
+        await postToTab(statusTabId, { type: 'SHOW_STATUS', text: '🔍 Scanning the region…' });
+      } catch (_e) { /* the capture still works without the status */ }
+    }
     // captureVisibleTab needs activeTab (granted by opening the popup /
     // firing the command on this tab) or a host permission.
     const dataUrl = await chrome.tabs.captureVisibleTab(null, { format: 'jpeg', quality: 80 });
@@ -316,6 +331,10 @@ async function handleClarify(message) {
     let lightSlide = false;
     try { lightSlide = await sampleBrightness(griddedUrl); } catch (_e) { /* default: white chalk */ }
     const imageBase64 = String(griddedUrl).split(',')[1];
+
+    if (statusTabId != null) {
+      try { await postToTab(statusTabId, { type: 'SHOW_STATUS', text: '🧠 AI tutor is thinking…' }); } catch (_e) {}
+    }
 
     // Clarify = a mini v2 LESSON focused on the highlighted region (not a
     // text blip): full-viewport image so draw/moveTo coordinates line up
