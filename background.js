@@ -518,7 +518,7 @@ async function handleTts(message) {
       apiKey: cfg.apiKey, baseUrl: cfg.baseUrl,
       model: cfg.ttsModel, voice: cfg.ttsVoice, text
     });
-    return { ok: true, audioBase64: result.audioBase64, mimeType: result.mimeType };
+    return { ok: true, audioBase64: result.audioBase64, mimeType: result.mimeType, chunks: result.chunks };
   } catch (err) {
     return { ok: false, error: String((err && err.message) || err) };
   }

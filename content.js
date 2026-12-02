@@ -112,6 +112,62 @@
 
   /* ================= deterministic chalk jitter (stable across frames) ================= */
 
+  // Locate an exact phrase on the page (case-insensitive, first match) and
+  // return its client rects — the TEXT-ANCHOR for highlights: quote the
+  // words, never guess coordinates. Matches ACROSS element boundaries.
+  function findTextRects(needle) {
+    try {
+      const lower = String(needle).toLowerCase().trim();
+      if (!lower) return null;
+      // Concatenate ALL text nodes (phrases span element boundaries —
+      // "vicinal dihalides" can be two nodes) and map the match back onto
+      // a Range across nodes.
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+        acceptNode: (node) => {
+          const parent = node.parentElement;
+          if (!parent) return NodeFilter.FILTER_REJECT;
+          const tag = parent.tagName;
+          if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT') return NodeFilter.FILTER_REJECT;
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      });
+      const nodes = [];
+      let full = '';
+      let node;
+      while ((node = walker.nextNode())) {
+        nodes.push({ node: node, start: full.length, len: node.nodeValue.length });
+        full += node.nodeValue;
+      }
+      const idx = full.toLowerCase().indexOf(lower);
+      if (idx < 0) return null;
+      const end = idx + lower.length;
+      let first = null, last = null;
+      for (const entry of nodes) {
+        const nEnd = entry.start + entry.len;
+        if (nEnd <= idx || entry.start >= end) continue;
+        if (!first) first = entry;
+        last = entry;
+      }
+      if (!first || !last) return null;
+      // Per-node sub-ranges: a range crossing element boundaries returns
+      // whole line-boxes in getClientRects (phantom rects above/left of the
+      // real glyphs). Measure each node's own slice instead.
+      const rects = [];
+      for (const entry of nodes) {
+        const nEnd = entry.start + entry.len;
+        if (nEnd <= idx || entry.start >= end) continue;
+        const sub = document.createRange();
+        sub.setStart(entry.node, Math.max(idx, entry.start) - entry.start);
+        sub.setEnd(entry.node, Math.min(end, nEnd) - entry.start);
+        for (const rc of sub.getClientRects()) {
+          if (rc.width > 1 && rc.height > 1) rects.push(rc);
+        }
+      }
+      return rects.length ? rects : null;
+    } catch (_e) { /* never break the renderer */ }
+    return null;
+  }
+
   function mulberry32(seed) {
     let a = seed >>> 0;
     return function () {
@@ -244,9 +300,25 @@
         }
         case 'highlighter': {
           // Translucent marker sweep behind a line of text — the emphasis
-          // layer. Filled band, no strokes.
-          const xa = Math.min(px(op.x), px(op.x2)), ya = Math.min(py(op.y), py(op.y2));
-          const xb = Math.max(px(op.x), px(op.x2)), yb = Math.max(py(op.y), py(op.y2));
+          // layer. Filled band, no strokes. TEXT-ANCHORED mode (preferred):
+          // the op quotes the exact words; we find them on the page and
+          // yellow them out — pixel-perfect, no coordinate drift.
+          let hx = op.x, hy = op.y, hx2 = op.x2, hy2 = op.y2;
+          if (op.text) {
+            const rects = findTextRects(String(op.text));
+            if (rects && rects.length) {
+              const vw2 = window.innerWidth || 1280;
+              const vh2 = window.innerHeight || 720;
+              let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+              for (const rc of rects) {
+                l = Math.min(l, rc.left); t = Math.min(t, rc.top);
+                r = Math.max(r, rc.right); b = Math.max(b, rc.bottom);
+              }
+              hx = l / vw2; hy = t / vh2; hx2 = r / vw2; hy2 = b / vh2;
+            }
+          }
+          const xa = Math.min(px(hx), px(hx2)), ya = Math.min(py(hy), py(hy2));
+          const xb = Math.max(px(hx), px(hx2)), yb = Math.max(py(hy), py(hy2));
           ops.push({
             kind: 'highlighter',
             x: xa, y: ya, w: Math.max(16, xb - xa), h: Math.max(12, yb - ya),
@@ -486,7 +558,13 @@
           if (reply && reply.ok && reply.audioBase64) {
             settled = true;
             state.audioActive = true;
-            speakViaClip('data:' + (reply.mimeType || 'audio/mpeg') + ';base64,' + reply.audioBase64, step, done);
+            // Chunked narration plays as a PLAYLIST of separate clips —
+            // stitched MP3 bytes can stall the decoder at chunk boundaries.
+            const mime = reply.mimeType || 'audio/mpeg';
+            const list = Array.isArray(reply.chunks) && reply.chunks.length
+              ? reply.chunks.map((c) => 'data:' + mime + ';base64,' + c)
+              : ['data:' + mime + ';base64,' + reply.audioBase64];
+            speakViaClip(list, step, done);
           } else {
             fallback();
           }
@@ -496,28 +574,39 @@
     else speakViaBrowser(step, done);
   }
 
-  function speakViaClip(clip, step, done) {
+  function speakViaClip(clips, step, done) {
+    // clips: a single data-URL string OR an array of them. Arrays are a
+    // PLAYLIST: chunked TTS stitched as separate clips, because concatenated
+    // MP3 bytes can stall the decoder at chunk boundaries (user: later, longer
+    // steps cut off mid-word).
+    const list = Array.isArray(clips) ? clips.slice() : [clips];
     let audio = state.audioEl;
     if (!audio) audio = state.audioEl = new Audio();
-    audio.onended = done;
-    // Dead clip or autoplay blocked -> degrade gracefully to the browser voice.
-    audio.onerror = () => { audio.onerror = null; speakViaBrowser(step, done); };
-    audio.src = clip;
-    try { audio.currentTime = 0; } catch (_e) {}
-    // Safety net: never hang a step if no event fires (tab hidden, codec stall).
-    state.speechTimer = setTimeout(() => {
-      audio.onended = audio.onerror = null;
-      done();
-    }, step.say.length * 90 + 8000);
-    const playing = audio.play();
-    if (playing && playing.catch) {
-      playing.catch(() => {
-        if (state.audioActive) {
-          clearTimeout(state.speechTimer);
-          speakViaBrowser(step, done);
-        }
-      });
-    }
+    let index = 0;
+    const playNext = () => {
+      if (index >= list.length) { done(); return; }
+      audio.onended = () => { index++; playNext(); };
+      // Dead clip or autoplay blocked -> degrade gracefully to the browser voice.
+      audio.onerror = () => { audio.onerror = null; speakViaBrowser(step, done); };
+      audio.src = list[index];
+      try { audio.currentTime = 0; } catch (_e) {}
+      // Safety net: never hang a step if no event fires (tab hidden, codec stall).
+      clearTimeout(state.speechTimer);
+      state.speechTimer = setTimeout(() => {
+        audio.onended = audio.onerror = null;
+        done();
+      }, step.say.length * 90 + 8000);
+      const playing = audio.play();
+      if (playing && playing.catch) {
+        playing.catch(() => {
+          if (state.audioActive) {
+            clearTimeout(state.speechTimer);
+            speakViaBrowser(step, done);
+          }
+        });
+      }
+    };
+    playNext();
   }
 
   function speakViaBrowser(step, done) {

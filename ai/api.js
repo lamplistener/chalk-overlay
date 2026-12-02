@@ -175,12 +175,23 @@ export async function synthesizeSpeech({ apiKey, baseUrl, model, voice, text }) 
   const bytes = new Uint8Array(total);
   let off = 0;
   for (const b of buffers) { bytes.set(b.bytes, off); off += b.bytes.length; }
+  // Per-chunk base64 for the PLAYLIST path (content.js plays chunks as
+  // separate clips — concatenated MP3 bytes can stall the decoder at chunk
+  // boundaries). audioBase64 stays as the joined form for compatibility.
+  const chunkB64 = buffers.map((b) => {
+    let bin = '';
+    for (let i = 0; i < b.bytes.length; i += 8192) {
+      bin += String.fromCharCode.apply(null, b.bytes.subarray(i, i + 8192));
+    }
+    return btoa(bin);
+  });
   // Chunked base64 — btoa chokes on very large strings.
   let binary = '';
   for (let i = 0; i < bytes.length; i += 8192) {
     binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
   }
-  return { audioBase64: btoa(binary), mimeType: /audio/i.test(buffers[0].mime) ? buffers[0].mime : 'audio/mpeg' };
+  const mime = /audio/i.test(buffers[0].mime) ? buffers[0].mime : 'audio/mpeg';
+  return { audioBase64: btoa(binary), mimeType: mime, chunks: chunkB64 };
 }
 
 const KNOWN_TYPES = new Set(['circle', 'rect', 'arrow', 'line', 'underline', 'text', 'highlighter']);
@@ -319,7 +330,6 @@ function normalizeOp(op) {
         r: Math.min(0.5, Math.abs(num(op.r, 0.1)))
       };
     case 'rect':
-    case 'highlighter':
     case 'arrow':
     case 'line':
     case 'underline': {
@@ -333,6 +343,24 @@ function normalizeOp(op) {
         x2: clamp01(num(op.x2, fallbackX2)),
         y2: clamp01(num(op.y2, fallbackY2))
       };
+    }
+    case 'highlighter': {
+      // TEXT-ANCHORED highlights (deterministic): quote the exact words and
+      // content.js locates them on the page — the band lands on real text,
+      // zero coordinate drift. Coords stay as the fallback.
+      const x1 = clamp01(num(op.x, 0.3));
+      const y1 = clamp01(num(op.y, 0.3));
+      const fallbackX2 = Number.isFinite(Number(op.x)) ? Math.min(0.99, Number(op.x) + 0.3) : 0.7;
+      const fallbackY2 = Number.isFinite(Number(op.y)) ? Math.min(0.99, Number(op.y) + 0.3) : 0.7;
+      const out = {
+        ...base,
+        x: x1, y: y1,
+        x2: clamp01(num(op.x2, fallbackX2)),
+        y2: clamp01(num(op.y2, fallbackY2))
+      };
+      const quoted = typeof op.text === 'string' ? op.text.slice(0, 80).trim() : '';
+      if (quoted) out.text = quoted;
+      return out;
     }
     case 'text': {
       const text = typeof op.text === 'string' ? op.text.slice(0, 60).trim() : '';

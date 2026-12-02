@@ -833,6 +833,62 @@
   // strings resolve to the burned-grid cell center (16 cols A-P, 10 rows
   // 1-10) — same math as api.js parseSteps, so direct RENDER_STEPS
   // injections stay aligned with the LLM path. NaN = invalid.
+  // Locate an exact phrase on the page (case-insensitive, first match) and
+  // return its client rects — the TEXT-ANCHOR for highlights: quote the
+  // words, never guess coordinates. Matches ACROSS element boundaries.
+  function findTextRects(needle) {
+    try {
+      const lower = String(needle).toLowerCase().trim();
+      if (!lower) return null;
+      // Concatenate ALL text nodes (phrases span element boundaries —
+      // "vicinal dihalides" can be two nodes) and map the match back onto
+      // a Range across nodes.
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+        acceptNode: (node) => {
+          const parent = node.parentElement;
+          if (!parent) return NodeFilter.FILTER_REJECT;
+          const tag = parent.tagName;
+          if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT') return NodeFilter.FILTER_REJECT;
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      });
+      const nodes = [];
+      let full = '';
+      let node;
+      while ((node = walker.nextNode())) {
+        nodes.push({ node: node, start: full.length, len: node.nodeValue.length });
+        full += node.nodeValue;
+      }
+      const idx = full.toLowerCase().indexOf(lower);
+      if (idx < 0) return null;
+      const end = idx + lower.length;
+      let first = null, last = null;
+      for (const entry of nodes) {
+        const nEnd = entry.start + entry.len;
+        if (nEnd <= idx || entry.start >= end) continue;
+        if (!first) first = entry;
+        last = entry;
+      }
+      if (!first || !last) return null;
+      // Per-node sub-ranges: a range crossing element boundaries returns
+      // whole line-boxes in getClientRects (phantom rects above/left of the
+      // real glyphs). Measure each node's own slice instead.
+      const rects = [];
+      for (const entry of nodes) {
+        const nEnd = entry.start + entry.len;
+        if (nEnd <= idx || entry.start >= end) continue;
+        const sub = document.createRange();
+        sub.setStart(entry.node, Math.max(idx, entry.start) - entry.start);
+        sub.setEnd(entry.node, Math.min(end, nEnd) - entry.start);
+        for (const rc of sub.getClientRects()) {
+          if (rc.width > 1 && rc.height > 1) rects.push(rc);
+        }
+      }
+      return rects.length ? rects : null;
+    } catch (_e) { /* never break the renderer */ }
+    return null;
+  }
+
   function coordNum(v, axis) {
     if (typeof v === 'number' && Number.isFinite(v)) return v;
     const g = (v && typeof v === 'object' && typeof v.grid === 'string') ? v.grid : (typeof v === 'string' ? v : null);
@@ -891,10 +947,26 @@
       } else if (kind === 'highlight') {
         // translucent yellow band over the key region — the sketch
         // highlighter (CONTRACT). x/y center, w/h size; grid refs allowed.
-        const w = clampNum(src.w, 0.04, 1), h = clampNum(src.h, 0.04, 1);
-        const hx = cx(src.x), hy = cy(src.y);
-        if (w > 0 && h > 0 && isFinite(hx) && isFinite(hy)) {
-          ops.push({ op: 'highlight', x: clampNum(hx, 0, 1), y: clampNum(hy, 0, 1), w: w, h: h });
+        // TEXT-ANCHORED mode (preferred, slide annotations): quote the exact
+        // words and locate them on the page — zero drift.
+        const w0 = clampNum(src.w, 0.04, 1), h0 = clampNum(src.h, 0.04, 1);
+        let hx = cx(src.x), hy = cy(src.y), hw = w0, hh = h0;
+        const quoted = typeof src.text === 'string' ? src.text.slice(0, 80).trim() : '';
+        if (quoted && !isFinite(hx)) {
+          const rects = findTextRects(quoted);
+          if (rects && rects.length) {
+            const vw = window.innerWidth || 1280, vh = window.innerHeight || 720;
+            let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+            for (const rc of rects) {
+              l = Math.min(l, rc.left); t = Math.min(t, rc.top);
+              r = Math.max(r, rc.right); b = Math.max(b, rc.bottom);
+            }
+            hx = (l + r) / 2 / vw; hy = (t + b) / 2 / vh;
+            hw = Math.max(0.04, (r - l) / vw) + 0.01; hh = Math.max(0.03, (b - t) / vh) + 0.01;
+          }
+        }
+        if (hw > 0 && hh > 0 && isFinite(hx) && isFinite(hy)) {
+          ops.push({ op: 'highlight', x: clampNum(hx, 0, 1), y: clampNum(hy, 0, 1), w: hw, h: hh, text: quoted || undefined });
         }
       }
       // unknown op kinds are dropped silently
