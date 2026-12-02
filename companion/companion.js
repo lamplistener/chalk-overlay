@@ -1009,6 +1009,21 @@
         const label = typeof src.text === 'string' ? src.text.slice(0, 24).trim() : '';
         let bx = cx(src.x), by = cy(src.y);
         let bw = clampNum(src.w, 0.03, 1), bh = clampNum(src.h, 0.02, 1);
+        // CELL-SPAN form (the snug fit): {"grid":"D4","grid2":"F5"} spans
+        // D4's top-left corner to F5's bottom-right corner — the box fits
+        // EXACTLY the cells containing the element (user: "make the box
+        // perfectly fitting to the elements").
+        const g1 = typeof src.grid === 'string' ? /^\s*([A-P])\s*(10|[1-9])\s*$/i.exec(src.grid) : null;
+        const g2 = typeof src.grid2 === 'string' ? /^\s*([A-P])\s*(10|[1-9])\s*$/i.exec(src.grid2) : null;
+        if (g1) {
+          const c1 = g1[1].toUpperCase().charCodeAt(0) - 65, r1 = Number(g1[2]);
+          const c2 = g2 ? g2[1].toUpperCase().charCodeAt(0) - 65 : c1;
+          const r2 = g2 ? Number(g2[2]) : r1;
+          const x1 = Math.min(c1, c2) / 16, y1 = (Math.min(r1, r2) - 1) / 10;
+          const x2 = (Math.max(c1, c2) + 1) / 16, y2 = Math.max(r1, r2) / 10;
+          bx = (x1 + x2) / 2; by = (y1 + y2) / 2;
+          bw = x2 - x1; bh = y2 - y1;
+        }
         if (label && !isFinite(bx)) {
           const rects = findTextRects(label);
           if (rects && rects.length) {

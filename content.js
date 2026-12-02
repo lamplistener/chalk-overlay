@@ -550,8 +550,10 @@
       Promise.race([
         chrome.runtime.sendMessage({ type: 'TTS_SYNTH', text: step.say }),
         // The guard must scale with narration length: chunked synthesis of a
-        // long step (several sentence POSTs) legitimately takes 15-40s.
-        new Promise((resolve) => setTimeout(() => resolve(null), 15000 + Math.min(30000, String(step.say || '').length * 40)))
+        // long step (several sequential POSTs) legitimately takes 20-60s,
+        // and the endpoint rate-limits later requests — the old 15s+len*40
+        // guard fired on steps 3/4 and dumped them onto the browser voice.
+        new Promise((resolve) => setTimeout(() => resolve(null), 20000 + Math.min(45000, String(step.say || '').length * 80)))
       ])
         .then((reply) => {
           if (settled || state.speechDone || state.i !== stepIndex) return;
@@ -590,12 +592,16 @@
       audio.onerror = () => { audio.onerror = null; speakViaBrowser(step, done); };
       audio.src = list[index];
       try { audio.currentTime = 0; } catch (_e) {}
-      // Safety net: never hang a step if no event fires (tab hidden, codec stall).
+      // Slower, catchable narration (user: "a bit fast, can't catch what
+      // she's saying") — 0.9x on the real TTS clips.
+      try { audio.playbackRate = 0.9; } catch (_e) {}
+      // Safety net: never hang a step if no event fires (tab hidden, codec
+      // stall). Scaled for 0.9x playback.
       clearTimeout(state.speechTimer);
       state.speechTimer = setTimeout(() => {
         audio.onended = audio.onerror = null;
         done();
-      }, step.say.length * 90 + 8000);
+      }, Math.round(step.say.length * 100) + 9000);
       const playing = audio.play();
       if (playing && playing.catch) {
         playing.catch(() => {
@@ -612,12 +618,12 @@
   function speakViaBrowser(step, done) {
     state.audioActive = false;
     const utterance = new SpeechSynthesisUtterance(step.say);
-    utterance.rate = 1.02;
+    utterance.rate = 0.85; // slower + clearer (user: "voice is a bit fast, I can't catch what she's saying")
     utterance.lang = ((typeof navigator !== 'undefined' && navigator.language) || 'en-US');
     utterance.onend = done;
     utterance.onerror = done;
     // Fallback: some Chrome versions never fire onend (e.g. tab hidden).
-    state.speechTimer = setTimeout(done, step.say.length * 90 + 5000);
+    state.speechTimer = setTimeout(done, step.say.length * 110 + 6000);
     try { window.speechSynthesis.speak(utterance); } catch (_e) { done(); }
   }
 
