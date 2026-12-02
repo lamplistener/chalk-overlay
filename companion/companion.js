@@ -1540,6 +1540,10 @@
       const rect = normRect(state.snipStart, { x: event.clientX, y: event.clientY });
       state.snipStart = null;
       endSnip();
+      // The click that follows this mouseup must not toggle the chat —
+      // captureRegion just OPENED it, and the trailing click would close
+      // it again (user: "the right tab comes out then it fades out").
+      state.suppressClick = true;
       if (rect.w >= 8 && rect.h >= 8) {
         // User flow: double-click CAPTURES the region into the chat (image
         // card); the lesson starts when they ask. Legacy fallback if the

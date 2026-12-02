@@ -13,7 +13,7 @@
   const state = {
     host: null, shadow: null, list: null, input: null, sendBtn: null,
     form: null, isOpen: false, typingEl: null, pendingRect: null,
-    followTimer: 0, teacherObserver: null, resizeBound: false, userPos: null, capturedImage: null
+    followTimer: 0, teacherObserver: null, resizeBound: false, userPos: null, capturedImage: null, openedAt: 0
   };
 
   function el(tag, className) {
@@ -313,6 +313,7 @@
       state.host.style.maxHeight = '';
     }
     state.host.style.transform = 'translateX(0)';
+    state.openedAt = Date.now();
     try { state.input.focus(); } catch (_e) {}
   }
 
@@ -415,7 +416,12 @@
   }
 
   window.ChalkOverlayChat = {
-    toggle() { if (state.isOpen) closePanel(); else openPanel(); },
+    toggle() {
+      // a toggle within 350ms of opening is the dblclick-snip's trailing
+      // click — it would close the panel the capture just opened
+      if (state.isOpen && Date.now() - (state.openedAt || 0) < 350) return;
+      if (state.isOpen) closePanel(); else openPanel();
+    },
     open: openPanel,
     close: closePanel,
     captureRegion: captureRegion,
