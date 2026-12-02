@@ -12,7 +12,8 @@
 
   const state = {
     host: null, shadow: null, list: null, input: null, sendBtn: null,
-    form: null, isOpen: false, typingEl: null, pendingRect: null
+    form: null, isOpen: false, typingEl: null, pendingRect: null,
+    followTimer: 0, teacherObserver: null, resizeBound: false
   };
 
   function el(tag, className) {
@@ -89,6 +90,97 @@
         setTimeout(closePanel, 0);
       }
     }, true);
+
+    watchTeacher(); // the panel follows the teacher when he moves
+    if (!state.resizeBound) {
+      state.resizeBound = true;
+      window.addEventListener('resize', () => {
+        try { if (state.isOpen) { positionBesideTutor(); clampIntoViewport(); } } catch (_e) {}
+      });
+    }
+  }
+
+  /* ---------- follow the teacher (companion.js chatBar-observer pattern) ----------
+     The teacher's walks, drags and corner snaps all mutate his inline style;
+     a style-attribute observer on #chalk-companion-root sees every move. The
+     re-anchor is debounced (~180ms after he settles) so a 700ms walk does not
+     drag the panel along frame by frame. */
+
+  let followTimer = 0;
+  function scheduleFollow() {
+    if (!state.isOpen) return;
+    clearTimeout(state.followTimer);
+    state.followTimer = setTimeout(() => {
+      try { positionBesideTutor(); clampIntoViewport(); } catch (_e) {}
+    }, 180);
+  }
+
+  function watchTeacher() {
+    if (state.teacherObserver || typeof MutationObserver === 'undefined') return;
+    const attach = () => {
+      if (state.teacherObserver) return;
+      const t = document.getElementById('chalk-companion-root');
+      if (!t) return; // companion.js not injected (or not built yet)
+      try {
+        const obs = new MutationObserver(scheduleFollow);
+        obs.observe(t, { attributes: true, attributeFilter: ['style'] });
+        state.teacherObserver = obs;
+      } catch (_e) { /* stub environments without MutationObserver support */ }
+    };
+    attach();
+    try {
+      // the teacher host is appended to documentElement — re-attach if it
+      // (re)appears later (same lazy-host pattern companion.js uses for us)
+      new MutationObserver(() => { attach(); }).observe(document.documentElement, { childList: true });
+    } catch (_e) {}
+  }
+
+  /* ---------- placement helpers ---------- */
+
+  // Clamp the panel fully inside the viewport (8px margin).
+  function clampIntoViewport() {
+    try {
+      const r = state.host.getBoundingClientRect();
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 720;
+      if (r.bottom > vh - 8) state.host.style.top = Math.max(8, vh - 8 - r.height) + 'px';
+      if (r.right > vw - 8) state.host.style.left = Math.max(8, vw - 8 - r.width) + 'px';
+      if (r.left < 8) state.host.style.left = '8px';
+      if (r.top < 8) state.host.style.top = '8px';
+    } catch (_e) {}
+  }
+
+  // Page-content samples under the panel — the speech bubble's approach, with
+  // one twist: the panel takes pointer events, so elementFromPoint is probed
+  // with pointer-events disabled to pierce through to what is beneath it.
+  function panelPageHits() {
+    try {
+      const r = state.host.getBoundingClientRect();
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 720;
+      let hits = 0;
+      state.host.style.pointerEvents = 'none';
+      try {
+        for (let i = 1; i <= 4; i++) {
+          for (let j = 1; j <= 3; j++) {
+            const x = r.left + (r.width * i) / 5;
+            const y = r.top + (r.height * j) / 4;
+            if (x < 4 || y < 4 || x > vw - 4 || y > vh - 4) { hits++; continue; }
+            let under = null;
+            try { under = document.elementFromPoint(x, y); } catch (_e) {}
+            if (!under || under === state.host) continue;
+            const chalkRoot = document.getElementById('chalk-overlay-root');
+            if (under === chalkRoot) continue;
+            const compRoot = document.getElementById('chalk-companion-root');
+            if (under === compRoot || (compRoot && compRoot.contains(under))) continue;
+            hits++;
+          }
+        }
+      } finally {
+        state.host.style.pointerEvents = 'auto';
+      }
+      return hits;
+    } catch (_e) { return 0; }
   }
 
   /* ---------- messages ---------- */
@@ -198,16 +290,7 @@
     // after layout: clamp the panel fully INSIDE the viewport (the first
     // pass positions; this pass corrects — the panel must never hang off
     // the window, user: "ask the teacher prompt is out of screen")
-    requestAnimationFrame(() => {
-      try {
-        const r = state.host.getBoundingClientRect();
-        const vw = window.innerWidth || 1280;
-        const vh = window.innerHeight || 720;
-        if (r.bottom > vh - 8) state.host.style.top = Math.max(8, vh - 8 - r.height) + 'px';
-        if (r.right > vw - 8) state.host.style.left = Math.max(8, vw - 8 - r.width) + 'px';
-        if (r.left < 8) state.host.style.left = '8px';
-      } catch (_e) {}
-    });
+    requestAnimationFrame(() => { try { clampIntoViewport(); } catch (_e) {} });
     try { state.input.focus(); } catch (_e) {}
   }
 
@@ -224,8 +307,10 @@
       state.host.style.height = '';
       state.host.style.maxHeight = Math.round(vh * 0.62) + 'px';
       let x = 16, y = 16;
+      let teacherRect = null;
       if (comp) {
         const r = comp.getBoundingClientRect();
+        teacherRect = r;
         const onLeft = (r.left + r.width / 2) < vw / 2;
         x = onLeft ? Math.min(vw - W - 8, r.right + 12) : Math.max(8, r.left - W - 12);
         y = Math.max(8, Math.min(vh - 200, r.top - 40));
@@ -236,6 +321,29 @@
       state.host.style.left = Math.round(x) + 'px';
       state.host.style.top = Math.round(y) + 'px';
       state.host.style.right = 'auto';
+      // Content dodge (the speech bubble's sampling): the tutor-adjacent side
+      // is preferred, but if it covers page content and the mirrored side
+      // covers less, flip — while never landing on the teacher himself.
+      // A user-invoked dialog may cover SOME content; the exact thing being
+      // discussed is usually right where the teacher stands, so his side is
+      // already the dodged one.
+      try {
+        if (!teacherRect) return;
+        const hits = panelPageHits();
+        if (hits <= 0) return; // tutor-adjacent side is clean
+        const onLeftNow = (teacherRect.left + teacherRect.width / 2) < vw / 2;
+        const mirrored = onLeftNow
+          ? Math.max(8, teacherRect.left - W - 12)
+          : Math.min(vw - W - 8, teacherRect.right + 12);
+        const prevLeft = state.host.style.left;
+        state.host.style.left = Math.round(mirrored) + 'px';
+        const flippedHits = panelPageHits();
+        const pr = state.host.getBoundingClientRect();
+        const overlapsTeacher = !(pr.right < teacherRect.left || pr.left > teacherRect.right);
+        if (flippedHits >= hits || overlapsTeacher) {
+          state.host.style.left = prevLeft; // mirrored side is no better
+        }
+      } catch (_e) { /* dodge is best-effort */ }
     } catch (_e) { /* keep last position */ }
   }
 
