@@ -83,7 +83,7 @@
     'background:rgba(13,21,17,.93);border:1px solid rgba(255,255,255,.25);color:#fff;',
     'font:13px system-ui,sans-serif;pointer-events:auto}',
     '#chalk-overlay-say{font-size:12.5px;overflow:hidden;display:-webkit-box;',
-    '-webkit-line-clamp:2;-webkit-box-orient:vertical}',
+    '-webkit-line-clamp:4;-webkit-box-orient:vertical}',
     '#chalk-overlay-pill button{margin:0 2px;padding:4px 8px;cursor:pointer}'
   ].join('');
 

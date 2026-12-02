@@ -233,17 +233,17 @@
   function placeBubble() {
     if (!state.bubble || !state.bubble.classList.contains('show')) return;
     try {
-      const candidates = ['', 'below', 'side-r', 'side-l', 'dock-bl'];
+      const candidates = ['', 'below', 'side-r', 'side-l', 'dock-bl', 'corner-tl', 'corner-tr', 'corner-br'];
       let best = '';
       let bestHits = Infinity;
       for (const cls of candidates) {
-        state.bubble.classList.remove('below', 'side-r', 'side-l', 'dock-bl');
+        state.bubble.classList.remove('below', 'side-r', 'side-l', 'dock-bl', 'corner-tl', 'corner-tr', 'corner-br');
         if (cls) state.bubble.classList.add(cls);
         const hits = bubblePageHits(state.bubble.getBoundingClientRect());
         if (hits < bestHits) { bestHits = hits; best = cls; }
         if (hits === 0) break;
       }
-      state.bubble.classList.remove('below', 'side-r', 'side-l', 'dock-bl');
+      state.bubble.classList.remove('below', 'side-r', 'side-l', 'dock-bl', 'corner-tl', 'corner-tr', 'corner-br');
       if (bestHits >= 2) { hideBubble(); return; } // dense page: the pill speaks
       if (best) state.bubble.classList.add(best);
     } catch (_e) { /* never break the lesson renderer */ }
@@ -984,6 +984,21 @@
         // words and locate them on the page — zero drift.
         const w0 = clampNum(src.w, 0.04, 1), h0 = clampNum(src.h, 0.04, 1);
         let hx = cx(src.x), hy = cy(src.y), hw = w0, hh = h0;
+        // CELL-SPAN form (snug fit): {"grid":"D4","grid2":"F5"} spans
+        // corner-to-corner — the highlight fits EXACTLY the cells of the
+        // component being highlighted (user: "custom fitted to the
+        // invisible boxes").
+        const hg1 = typeof src.grid === 'string' ? /^\s*([A-P])\s*(10|[1-9])\s*$/i.exec(src.grid) : null;
+        const hg2 = typeof src.grid2 === 'string' ? /^\s*([A-P])\s*(10|[1-9])\s*$/i.exec(src.grid2) : null;
+        if (hg1) {
+          const c1 = hg1[1].toUpperCase().charCodeAt(0) - 65, r1 = Number(hg1[2]);
+          const c2 = hg2 ? hg2[1].toUpperCase().charCodeAt(0) - 65 : c1;
+          const r2 = hg2 ? Number(hg2[2]) : r1;
+          const x1 = Math.min(c1, c2) / 16, y1 = (Math.min(r1, r2) - 1) / 10;
+          const x2 = (Math.max(c1, c2) + 1) / 16, y2 = Math.max(r1, r2) / 10;
+          hx = (x1 + x2) / 2; hy = (y1 + y2) / 2;
+          hw = x2 - x1; hh = y2 - y1;
+        }
         const quoted = typeof src.text === 'string' ? src.text.slice(0, 80).trim() : '';
         if (quoted && !isFinite(hx)) {
           const rects = findTextRects(quoted);

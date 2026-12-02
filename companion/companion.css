@@ -285,3 +285,13 @@
 
 .chalk-chat-send:hover { background: rgba(124, 226, 164, 0.3); }
 .chalk-chat-send:disabled { opacity: 0.45; cursor: default; }
+
+/* Corner fallbacks: the bubble stays VISIBLE (user: "give the tutor the
+   dialog box back") — anchored positions, the dock, then the corners;
+   hiding is truly the last resort. */
+.chalk-c-bubble.corner-tl { position: fixed; left: 16px; top: 16px; bottom: auto; transform: none; max-width: min(380px, calc(100vw - 32px)); }
+.chalk-c-bubble.corner-tl.show { transform: none; }
+.chalk-c-bubble.corner-tr { position: fixed; right: 16px; left: auto; top: 16px; bottom: auto; transform: none; max-width: min(380px, calc(100vw - 32px)); }
+.chalk-c-bubble.corner-tr.show { transform: none; }
+.chalk-c-bubble.corner-br { position: fixed; right: 16px; left: auto; bottom: 16px; top: auto; transform: none; max-width: min(380px, calc(100vw - 32px)); }
+.chalk-c-bubble.corner-br.show { transform: none; }

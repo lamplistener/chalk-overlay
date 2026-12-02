@@ -68,7 +68,7 @@
   /* Never let the subtitle block reading: cap it at two clamped lines.
      The full narration lives in the teacher's speech bubble. */
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }

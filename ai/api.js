@@ -347,18 +347,23 @@ function normalizeOp(op) {
     case 'highlighter': {
       // TEXT-ANCHORED highlights (deterministic): quote the exact words and
       // content.js locates them on the page — the band lands on real text,
-      // zero coordinate drift. Coords stay as the fallback.
+      // zero coordinate drift. A highlighter with NO second end (no x2 /
+      // grid2) and no text is MEANINGLESS — the old code invented a preset
+      // 0.3-wide band (user: "why are you using preset boxes with preset
+      // sizes??"). Drop it instead; the prompt demands two ends or text.
+      const quoted = typeof op.text === 'string' ? op.text.slice(0, 80).trim() : '';
+      const hasEnd = Number.isFinite(Number(op.x2)) || Number.isFinite(Number(op.y2)) || op.grid2;
+      if (!quoted && !hasEnd) return null;
       const x1 = clamp01(num(op.x, 0.3));
       const y1 = clamp01(num(op.y, 0.3));
-      const fallbackX2 = Number.isFinite(Number(op.x)) ? Math.min(0.99, Number(op.x) + 0.3) : 0.7;
-      const fallbackY2 = Number.isFinite(Number(op.y)) ? Math.min(0.99, Number(op.y) + 0.3) : 0.7;
+      const fallbackX2 = Number.isFinite(Number(op.x)) ? Math.min(0.99, Number(op.x) + 0.08) : 0.4;
+      const fallbackY2 = Number.isFinite(Number(op.y)) ? Math.min(0.99, Number(op.y) + 0.05) : 0.4;
       const out = {
         ...base,
         x: x1, y: y1,
         x2: clamp01(num(op.x2, fallbackX2)),
         y2: clamp01(num(op.y2, fallbackY2))
       };
-      const quoted = typeof op.text === 'string' ? op.text.slice(0, 80).trim() : '';
       if (quoted) out.text = quoted;
       return out;
     }
