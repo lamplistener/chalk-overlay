@@ -435,12 +435,35 @@
     });
   }
 
+  // The teacher never stands ON words (user: "avoid the tutor blocking
+  // words"): if a walk target lands on text-bearing content, nudge to the
+  // nearest free spot — a margin, the gap beside the line.
+  function dodgeText(x, y) {
+    const w = window.innerWidth || 1280;
+    const h = window.innerHeight || 720;
+    const cands = [[0, 0], [-0.09, 0], [0.09, 0], [0, -0.12], [0, 0.12], [-0.09, -0.09], [0.09, 0.09], [-0.13, 0], [0.13, 0]];
+    for (const c of cands) {
+      const nx = x + c[0] * w, ny = y + c[1] * h;
+      if (nx < 8 || ny < 8 || nx > w - 8 || ny > h - 8) continue;
+      let el = null;
+      try { el = document.elementFromPoint(nx, ny); } catch (_e) {}
+      if (!el || el === state.host || el === document.getElementById('chalk-overlay-root')) return [x + c[0] * w, y + c[1] * h];
+      const tag = el.tagName;
+      if (/^(P|H[1-6]|LI|TD|TH|BLOCKQUOTE|FIGCAPTION|SPAN|A|EM|STRONG|B|I)$/.test(tag) && String(el.textContent || '').trim()) continue;
+      return [x + c[0] * w, y + c[1] * h];
+    }
+    return [x, y];
+  }
+
   function walkTo(nx, ny) {
     build();
     const w = window.innerWidth || 1280;
     const h = window.innerHeight || 720;
-    const toX = clampNum(nx * w - ICON / 2, 8, maxXForChat(w));
-    const toY = clampNum(ny * h - ICON / 2, 8, Math.max(8, h - ICON - 8));
+    let toX = clampNum(nx * w - ICON / 2, 8, maxXForChat(w));
+    let toY = clampNum(ny * h - ICON / 2, 8, Math.max(8, h - ICON - 8));
+    const dodged = dodgeText(toX + ICON / 2, toY + ICON / 2);
+    toX = clampNum(dodged[0] - ICON / 2, 8, maxXForChat(w));
+    toY = clampNum(dodged[1] - ICON / 2, 8, Math.max(8, h - ICON - 8));
     if (state.walkRaf) window.cancelAnimationFrame(state.walkRaf);
     const fromX = state.pos.x;
     const fromY = state.pos.y;

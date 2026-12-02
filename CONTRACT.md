@@ -46,6 +46,10 @@ Each step may now ALSO carry:
     - `where:"board"` (default) — VISUALIZATION: the right-docked chalkboard;
       coordinates 0–1 of the BOARD; dark panel + white chalk. Model uses
       this when building what the slide does not show.
+    Component boxing is also taught: each unique visual piece (reactant,
+    arrow, product, label) gets an imagined bounding box, and a highlight
+    covers the WHOLE component. The teacher's walk target never lands on
+    text-bearing elements — walkTo nudges to the nearest free spot.
     Space awareness is taught in the prompt: the canvas spans the whole
     visible page — empty margins (often the left column) are fair game for
     annotations beside the content; a highlight box must sit ON the thing
