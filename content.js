@@ -496,14 +496,38 @@
   // the browser's speechSynthesis exactly as before.
   function preloadAudio() {
     state.audio = new Array(state.lesson.steps.length).fill(null);
-    if (state.source !== 'demo') return Promise.resolve();
-    const jobs = state.lesson.steps.map((_step, i) =>
-      fetch(chrome.runtime.getURL('audio/demo-step-' + (i + 1) + '.mp3'))
-        .then((response) => (response && response.ok ? response.blob() : null))
-        .then((blob) => { if (blob) state.audio[i] = URL.createObjectURL(blob); })
-        .catch(() => { /* missing clip -> browser voice for this step */ })
-    );
-    return Promise.all(jobs);
+    if (state.source === 'demo') {
+      const jobs = state.lesson.steps.map((_step, i) =>
+        fetch(chrome.runtime.getURL('audio/demo-step-' + (i + 1) + '.mp3'))
+          .then((response) => (response && response.ok ? response.blob() : null))
+          .then((blob) => { if (blob) state.audio[i] = URL.createObjectURL(blob); })
+          .catch(() => { /* missing clip -> browser voice for this step */ })
+      );
+      return Promise.all(jobs);
+    }
+    // Live lessons: synthesize every step's narration UP FRONT, staggered
+    // 3s apart (user insight: "the next sequence gets rate limited" — burst
+    // requests mid-lesson throttled, cutting off steps 3/4). Step 1 plays
+    // for ~15-30s at 0.85x; by the time the lesson reaches step 3 its audio
+    // is already cached and nothing fires mid-lesson.
+    state.lesson.steps.forEach((step, i) => {
+      if (!step || !step.say) return;
+      setTimeout(() => {
+        if (!state.lesson || (state.audio[i] && state.audio[i].length) || state.i > i) return;
+        chrome.runtime.sendMessage({ type: 'TTS_SYNTH', text: step.say })
+          .then((reply) => {
+            if (!state.lesson || (state.audio[i] && state.audio[i].length) || state.i > i) return;
+            if (reply && reply.ok && reply.audioBase64) {
+              const mime = reply.mimeType || 'audio/mpeg';
+              state.audio[i] = (Array.isArray(reply.chunks) && reply.chunks.length)
+                ? reply.chunks.map((c) => 'data:' + mime + ';base64,' + c)
+                : ['data:' + mime + ';base64,' + reply.audioBase64];
+            }
+          })
+          .catch(() => { /* the on-demand path retries at step time */ });
+      }, 1200 + i * 3000);
+    });
+    return Promise.resolve();
   }
 
   function stopAudio() {
@@ -515,8 +539,12 @@
 
   function releaseAudio() {
     stopAudio();
-    for (const url of state.audio) { if (url) URL.revokeObjectURL(url); }
-    state.audio = [];
+    // Only demo clips are object URLs needing revoke; live preloads are
+    // data: URLs the cache can keep.
+    if (state.source === 'demo') {
+      for (const url of state.audio) { if (url) URL.revokeObjectURL(url); }
+    }
+    state.audio = state.source === 'demo' ? [] : state.audio;
   }
 
   function speakCurrent() {
@@ -593,8 +621,8 @@
       audio.src = list[index];
       try { audio.currentTime = 0; } catch (_e) {}
       // Slower, catchable narration (user: "a bit fast, can't catch what
-      // she's saying") — 0.9x on the real TTS clips.
-      try { audio.playbackRate = 0.9; } catch (_e) {}
+      // she's saying") — 0.85x on the real TTS clips.
+      try { audio.playbackRate = 0.85; } catch (_e) {}
       // Safety net: never hang a step if no event fires (tab hidden, codec
       // stall). Scaled for 0.9x playback.
       clearTimeout(state.speechTimer);
