@@ -66,6 +66,11 @@ Each step may now ALSO carry:
       amber (#9a7b1e) on light slides, chalk yellow on dark boards
     - `{"op":"label","x":…,"y":…,"text":"Cl"}` — atom / term written as chalk
       text (plain, not a pill chip)
+    - {"op":"box","x":0.3,"y":0.5,"w":0.12,"h":0.14,"text":"Bromine 1"} — dashed
+      chalk outline + label identifying ONE component (the user's granular
+      method: box and name every atom, bond, and charge). Text-anchored
+      when coords are absent — the box hugs the quoted words. Electron
+      arrows run from inside a source box INTO a target box.
     - {"op":"highlight","x":0.3,"y":0.45,"w":0.24,"h":0.16} — translucent yellow
       box over the key region (the sketch highlighter; x/y = CENTER, w/h =
       size, board units). Drawn in op order — emit it first to sit behind
