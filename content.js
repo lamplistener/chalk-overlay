@@ -585,6 +585,13 @@
     try { window.speechSynthesis.cancel(); } catch (_e) {}
     const done = () => {
       state.speechDone = true;
+      // CLEAR the pending safety timer before zeroing the handle — the
+      // old code zeroed without clearing, leaking every step's timer,
+      // and a stale timer firing 2-3 steps later advanced the CURRENT
+      // step mid-clip (the cutoff, @breaker's trace: advance stacks
+      // `gotoStep <- maybeAdvance <- done <- content.js:658`, the timer
+      // callback, instead of `done <- playNext`).
+      clearTimeout(state.speechTimer);
       state.speechTimer = 0;
       maybeAdvance();
     };
@@ -653,7 +660,12 @@
       // Safety net: never hang a step if no event fires (tab hidden, codec
       // stall). Scaled for 0.9x playback.
       clearTimeout(state.speechTimer);
+      const armedStep = state.i;
       state.speechTimer = setTimeout(() => {
+        // Staleness guard: a leaked (or late) timer may never advance a
+        // step it does not belong to — the on-demand path already had
+        // this guard; the clip-path timer was the one missing it.
+        if (state.speechDone || state.i !== armedStep) return;
         audio.onended = audio.onerror = null;
         done();
       }, Math.round(step.say.length * 100) + 9000);
@@ -678,7 +690,12 @@
     utterance.onend = done;
     utterance.onerror = done;
     // Fallback: some Chrome versions never fire onend (e.g. tab hidden).
-    state.speechTimer = setTimeout(done, step.say.length * 110 + 6000);
+    clearTimeout(state.speechTimer);
+    const armedStep = state.i;
+    state.speechTimer = setTimeout(() => {
+      if (state.speechDone || state.i !== armedStep) return;
+      done();
+    }, step.say.length * 110 + 6000);
     try { window.speechSynthesis.speak(utterance); } catch (_e) { done(); }
   }
 
