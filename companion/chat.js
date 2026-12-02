@@ -195,6 +195,19 @@
     state.isOpen = true;
     positionBesideTutor();
     state.host.style.transform = 'translateX(0)';
+    // after layout: clamp the panel fully INSIDE the viewport (the first
+    // pass positions; this pass corrects — the panel must never hang off
+    // the window, user: "ask the teacher prompt is out of screen")
+    requestAnimationFrame(() => {
+      try {
+        const r = state.host.getBoundingClientRect();
+        const vw = window.innerWidth || 1280;
+        const vh = window.innerHeight || 720;
+        if (r.bottom > vh - 8) state.host.style.top = Math.max(8, vh - 8 - r.height) + 'px';
+        if (r.right > vw - 8) state.host.style.left = Math.max(8, vw - 8 - r.width) + 'px';
+        if (r.left < 8) state.host.style.left = '8px';
+      } catch (_e) {}
+    });
     try { state.input.focus(); } catch (_e) {}
   }
 
@@ -215,7 +228,7 @@
         const r = comp.getBoundingClientRect();
         const onLeft = (r.left + r.width / 2) < vw / 2;
         x = onLeft ? Math.min(vw - W - 8, r.right + 12) : Math.max(8, r.left - W - 12);
-        y = Math.max(8, Math.min(vh * 0.62 - 40, r.top - 40));
+        y = Math.max(8, Math.min(vh - 200, r.top - 40));
       } else {
         x = vw - W - 16;
         y = Math.round(vh * 0.2);
