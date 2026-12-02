@@ -1001,6 +1001,30 @@
         if (hw > 0 && hh > 0 && isFinite(hx) && isFinite(hy)) {
           ops.push({ op: 'highlight', x: clampNum(hx, 0, 1), y: clampNum(hy, 0, 1), w: hw, h: hh, text: quoted || undefined });
         }
+      } else if (kind === 'box') {
+        // GRANULAR COMPONENT BOX (user method): a dashed chalk outline
+        // around one meaningful piece + its label ("Bromine 1", "Br-Br
+        // single bond"). Text-anchored when coords are absent: the box hugs
+        // the actual words on the page.
+        const label = typeof src.text === 'string' ? src.text.slice(0, 24).trim() : '';
+        let bx = cx(src.x), by = cy(src.y);
+        let bw = clampNum(src.w, 0.03, 1), bh = clampNum(src.h, 0.02, 1);
+        if (label && !isFinite(bx)) {
+          const rects = findTextRects(label);
+          if (rects && rects.length) {
+            const vw = window.innerWidth || 1280, vh = window.innerHeight || 720;
+            let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+            for (const rc of rects) {
+              l = Math.min(l, rc.left); t = Math.min(t, rc.top);
+              r = Math.max(r, rc.right); b = Math.max(b, rc.bottom);
+            }
+            bx = (l + r) / 2 / vw; by = (t + b) / 2 / vh;
+            bw = Math.max(0.03, (r - l) / vw + 0.02); bh = Math.max(0.02, (b - t) / vh + 0.015);
+          }
+        }
+        if (bw > 0 && bh > 0 && isFinite(bx) && isFinite(by)) {
+          ops.push({ op: 'box', x: clampNum(bx, 0, 1), y: clampNum(by, 0, 1), w: bw, h: bh, text: label || undefined });
+        }
       }
       // unknown op kinds are dropped silently
     }
@@ -1216,6 +1240,33 @@
       ctx.restore();
       return;
     }
+    if (op.op === 'box') {
+      // dashed "imaginary box" + identifying label (user method: box and
+      // name every granular component; arrows connect these boxes)
+      const at = boardPx(board, op.x, op.y);
+      const w = Math.max(28, op.w * board.w);
+      const h = Math.max(22, op.h * board.h);
+      const light2 = state.viz.lightSlide === true;
+      ctx.save();
+      ctx.globalAlpha = groupAlpha * t;
+      ctx.strokeStyle = vizPalette().stroke;
+      ctx.lineWidth = light2 ? 2.2 : 2;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      const bx = at[0] - w / 2, by = at[1] - h / 2;
+      try { ctx.roundRect(bx, by, w, h, 8); } catch (_e) { ctx.rect(bx, by, w, h); }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (op.text) {
+        ctx.font = '13px "Segoe Print", "Comic Sans MS", cursive';
+        ctx.fillStyle = vizPalette().text;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(op.text, bx + 2, by - 4);
+      }
+      ctx.restore();
+      return;
+    }
     const light = state.viz.lightSlide === true;
     ctx.strokeStyle = op.op === 'arrow' ? vizPalette().arrow : vizPalette().stroke;
     ctx.lineWidth = light ? 3.4 : 2.6; // marker weight on paper, chalk on board
@@ -1290,6 +1341,11 @@
           const c = boardPx(board, op.x, op.y);
           add(c[0] - (op.w * board.w) / 2, c[1] - (op.h * board.h) / 2);
           add(c[0] + (op.w * board.w) / 2, c[1] + (op.h * board.h) / 2);
+        } else if (op.op === 'box') {
+          const c = boardPx(board, op.x, op.y);
+          const lw = op.text ? op.text.length * 8 + 8 : 0;
+          add(c[0] - (op.w * board.w) / 2, c[1] - (op.h * board.h) / 2 - (op.text ? 20 : 0));
+          add(c[0] + (op.w * board.w) / 2 + lw, c[1] + (op.h * board.h) / 2);
         }
       }
     }
