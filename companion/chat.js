@@ -13,7 +13,7 @@
   const state = {
     host: null, shadow: null, list: null, input: null, sendBtn: null,
     form: null, isOpen: false, typingEl: null, pendingRect: null,
-    followTimer: 0, teacherObserver: null, resizeBound: false
+    followTimer: 0, teacherObserver: null, resizeBound: false, userPos: null
   };
 
   function el(tag, className) {
@@ -90,6 +90,11 @@
         setTimeout(closePanel, 0);
       }
     }, true);
+
+    // The panel is DRAGGABLE by its title bar (user: "the box should be
+    // able to be dragged"): user placement wins — once you park it, the
+    // teacher-follow and beside-tutor anchoring stop overriding you.
+    bindDrag(head);
 
     watchTeacher(); // the panel follows the teacher when he moves
     if (!state.resizeBound) {
@@ -294,11 +299,49 @@
     try { state.input.focus(); } catch (_e) {}
   }
 
+  // Title-bar drag: the user parks the panel anywhere (clamped inside the
+  // viewport). userPos persists for the page lifetime.
+  function bindDrag(handle) {
+    let drag = null;
+    handle.style.cursor = 'grab';
+    handle.style.userSelect = 'none';
+    handle.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      const r = state.host.getBoundingClientRect();
+      drag = { dx: event.clientX - r.left, dy: event.clientY - r.top, startX: event.clientX, startY: event.clientY, moved: false };
+      try { handle.setPointerCapture(event.pointerId); } catch (_e) {}
+      handle.style.cursor = 'grabbing';
+    });
+    handle.addEventListener('pointermove', (event) => {
+      if (!drag) return;
+      if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 5) return;
+      drag.moved = true;
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 720;
+      const r = state.host.getBoundingClientRect();
+      const x = Math.max(4, Math.min(vw - r.width - 4, event.clientX - drag.dx));
+      const y = Math.max(4, Math.min(vh - 40, event.clientY - drag.dy));
+      state.host.style.left = Math.round(x) + 'px';
+      state.host.style.top = Math.round(y) + 'px';
+      state.userPos = { x: Math.round(x), y: Math.round(y) };
+    });
+    const end = () => { drag = null; handle.style.cursor = 'grab'; };
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+  }
+
   // Anchor the panel next to the teacher: to his right when he is on the
   // left half of the screen, to his left otherwise; vertically near him,
-  // clamped into the viewport.
+  // clamped into the viewport. The USER'S dragged position always wins.
   function positionBesideTutor() {
     try {
+      if (state.userPos) {
+        state.host.style.left = state.userPos.x + 'px';
+        state.host.style.top = state.userPos.y + 'px';
+        state.host.style.right = 'auto';
+        clampIntoViewport();
+        return;
+      }
       const comp = document.getElementById('chalk-companion-root');
       const vw = window.innerWidth || 1280;
       const vh = window.innerHeight || 720;
