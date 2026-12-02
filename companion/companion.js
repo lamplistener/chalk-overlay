@@ -790,6 +790,16 @@
     ctx.lineWidth = 1.5;
     ctx.stroke();
     ctx.restore();
+    // Label the board (user: "what is this man" — an unlabeled black box read
+    // as a glitch). A small chalk title: this is the teacher's whiteboard.
+    ctx.save();
+    ctx.globalAlpha = state.viz.alpha * 0.9;
+    ctx.font = 'italic 12px "Segoe Print", "Comic Sans MS", cursive';
+    ctx.fillStyle = 'rgba(243,246,242,0.55)';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText('the teacher\u2019s board \u270f', r.x + 14, r.y + 10);
+    ctx.restore();
   }
 
   function arrayGeo(items) {
