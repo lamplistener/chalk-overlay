@@ -168,7 +168,29 @@
           if (rc.width > 1 && rc.height > 1) rects.push(rc);
         }
       }
-      return rects.length ? rects : null;
+      if (!rects.length) return null;
+      // SIZE SANITY (user: "why so out of place so huge"): a long quoted
+      // phrase wraps across many lines and the union becomes a giant
+      // block. Keep only the first line-cluster — the band hugs the line
+      // where the phrase STARTS, word-sized where possible.
+      rects.sort((a, b) => a.top - b.top || a.left - b.left);
+      const firstTop = rects[0].top;
+      const lineH = (rects[0].height || 20) * 1.7;
+      const firstLine = rects.filter((rc) => rc.top < firstTop + lineH);
+      const band = (list) => {
+        let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+        for (const rc of list) {
+          l = Math.min(l, rc.left); t = Math.min(t, rc.top);
+          r = Math.max(r, rc.right); b = Math.max(b, rc.bottom);
+        }
+        return { l, t, r, b };
+      };
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 720;
+      const bandAll = band(rects);
+      const bandFirst = band(firstLine);
+      const tooBig = (u) => (u.r - u.l) > vw * 0.45 || (u.b - u.t) > vh * 0.3;
+      return (tooBig(bandAll) && !tooBig(bandFirst)) ? firstLine : rects;
     } catch (_e) { /* never break the renderer */ }
     return null;
   }
