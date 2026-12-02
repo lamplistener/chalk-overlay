@@ -31,9 +31,14 @@
     on(name, cb) { if (busListeners[name]) busListeners[name].push(cb); },
     chat: {
       get history() { return chatHistory; },
-      send(text) {
+      send(text, image) {
         return new Promise((resolve, reject) => {
-          chrome.runtime.sendMessage({ type: 'CHAT_SEND', text, history: chatHistory.slice(-20) })
+          chrome.runtime.sendMessage({
+            type: 'CHAT_SEND', text,
+            history: chatHistory.slice(-20),
+            imageBase64: image && image.base64,
+            imageMime: image && image.mime
+          })
             .then((reply) => {
               if (reply && reply.ok) {
                 chatHistory.push({ role: 'user', content: String(text) }, { role: 'assistant', content: reply.text });

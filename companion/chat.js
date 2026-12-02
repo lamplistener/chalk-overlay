@@ -13,7 +13,7 @@
   const state = {
     host: null, shadow: null, list: null, input: null, sendBtn: null,
     form: null, isOpen: false, typingEl: null, pendingRect: null,
-    followTimer: 0, teacherObserver: null, resizeBound: false, userPos: null
+    followTimer: 0, teacherObserver: null, resizeBound: false, userPos: null, capturedImage: null
   };
 
   function el(tag, className) {
@@ -96,11 +96,11 @@
     // teacher-follow and beside-tutor anchoring stop overriding you.
     bindDrag(head);
 
-    watchTeacher(); // the panel follows the teacher when he moves
+    if (state.userPos) watchTeacher(); // only a DRAGGED panel re-anchors
     if (!state.resizeBound) {
       state.resizeBound = true;
       window.addEventListener('resize', () => {
-        try { if (state.isOpen) { positionBesideTutor(); clampIntoViewport(); } } catch (_e) {}
+        try { if (state.isOpen && state.userPos) clampIntoViewport(); } catch (_e) {}
       });
     }
   }
@@ -238,7 +238,7 @@
     }
     showTyping();
     state.sendBtn.disabled = true;
-    window.ChalkOverlay.chat.send(text)
+    window.ChalkOverlay.chat.send(text, state.capturedImage)
       .then((reply) => {
         state.sendBtn.disabled = false;
         addMsg('assistant', String(reply));
@@ -254,6 +254,7 @@
   function captureRegion(rect) {
     build();
     state.pendingRect = rect;
+    state.capturedImage = null; // the real thumbnail lands with the reply
     state.input.placeholder = 'Teach me this… (or ask anything)';
     // the image card: thumbnail arrives via CAPTURE_REGION (SW crop)
     const card = el('div', 'chalk-chat-msg capture');
@@ -280,6 +281,9 @@
       }).then((reply) => {
         if (reply && reply.ok && reply.imageBase64) {
           img.src = 'data:' + (reply.mimeType || 'image/jpeg') + ';base64,' + reply.imageBase64;
+          // the image rides along with EVERY follow-up so the tutor can
+          // actually SEE the captured region it discusses
+          state.capturedImage = { base64: reply.imageBase64, mime: reply.mimeType || 'image/jpeg' };
         }
       }).catch(() => { /* placeholder stays */ });
     } catch (_e) { /* placeholder stays */ }
@@ -290,12 +294,25 @@
   function openPanel() {
     build();
     state.isOpen = true;
-    positionBesideTutor();
+    // The RIGHT BAR is back (user: "why did you ditch the right bar
+    // popping up like an ai chat goes"): the default is the full-height
+    // right drawer — it cannot overflow because the list scrolls. A
+    // user-dragged position overrides it.
+    if (state.userPos) {
+      state.host.style.left = state.userPos.x + 'px';
+      state.host.style.top = state.userPos.y + 'px';
+      state.host.style.right = 'auto';
+      state.host.style.height = '';
+      state.host.style.maxHeight = '';
+      requestAnimationFrame(() => { try { clampIntoViewport(); } catch (_e) {} });
+    } else {
+      state.host.style.left = 'auto';
+      state.host.style.top = '0';
+      state.host.style.right = '0';
+      state.host.style.height = '100%';
+      state.host.style.maxHeight = '';
+    }
     state.host.style.transform = 'translateX(0)';
-    // after layout: clamp the panel fully INSIDE the viewport (the first
-    // pass positions; this pass corrects — the panel must never hang off
-    // the window, user: "ask the teacher prompt is out of screen")
-    requestAnimationFrame(() => { try { clampIntoViewport(); } catch (_e) {} });
     try { state.input.focus(); } catch (_e) {}
   }
 

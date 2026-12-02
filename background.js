@@ -294,11 +294,23 @@ async function currentLLMConfig() {
   };
 }
 
+// A captured-region image rides with follow-up questions (user: "why
+// isnt it referring to the screenshot") — the user message becomes
+// multimodal so the tutor SEES the region it is discussing.
+function chatUserContent(message) {
+  const text = String(message.text || '');
+  if (!message.imageBase64) return text;
+  return [
+    { type: 'text', text: text },
+    { type: 'image_url', image_url: { url: 'data:' + (message.imageMime || 'image/jpeg') + ';base64,' + message.imageBase64 } }
+  ];
+}
+
 async function handleChat(message) {
   const cfg = await currentLLMConfig();
   if (!cfg.apiKey) return { ok: false, error: 'No API key — set it in the popup or ai/config.local.js.' };
   try {
-    const result = await chatShort({ apiKey: cfg.apiKey, baseUrl: cfg.baseUrl, model: cfg.model, messages: [...(message.history || []), { role: 'user', content: String(message.text || '') }] }); // history is PRIOR turns — append the current question
+    const result = await chatShort({ apiKey: cfg.apiKey, baseUrl: cfg.baseUrl, model: cfg.model, messages: [...(message.history || []), { role: 'user', content: chatUserContent(message) }] }); // history is PRIOR turns — append the current question
     return { ok: true, text: result.text };
   } catch (err) {
     return { ok: false, error: String((err && err.message) || err) };
