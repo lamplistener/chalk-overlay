@@ -1541,11 +1541,18 @@
       state.snipStart = null;
       endSnip();
       if (rect.w >= 8 && rect.h >= 8) {
-        setBubble('🔍 Examining that region…', null, null, 0);
+        // User flow: double-click CAPTURES the region into the chat (image
+        // card); the lesson starts when they ask. Legacy fallback if the
+        // chat API is missing: submit the clarify directly.
         try {
-          window.ChalkOverlay.clarify.submit(rect);
+          if (window.ChalkOverlayChat && typeof window.ChalkOverlayChat.captureRegion === 'function') {
+            window.ChalkOverlayChat.captureRegion(rect);
+          } else {
+            setBubble('🔍 Examining that region…', null, null, 0);
+            window.ChalkOverlay.clarify.submit(rect);
+          }
         } catch (err) {
-          setBubble('Could not send the region: ' + ((err && err.message) || err), null, 'error', 7000);
+          setBubble('Could not capture the region: ' + ((err && err.message) || err), null, 'error', 7000);
         }
       } else {
         hideBubble();

@@ -12,7 +12,7 @@ export const LESSON_V2_SYSTEM = [
   '',
   'STEP FIELDS:',
   '- "id": step number, starting at 1.',
-  '- "say" (required): spoken aloud and shown in the subtitle pill — plain English, max 2 sentences, no markdown.',
+  '- "say" (required): spoken aloud and shown in the subtitle pill — plain English, 6-8 WORDS ONLY (one short punchy phrase), no markdown. Short dialogs: a voice step is a single breath, not a paragraph.',
   '- "draw" (OPTIONAL): at most ONE chalk op per step — only when this step points at ONE specific visible thing. Most steps need NO drawing: the voice + viz already teach. THE HIGHLIGHTER IS THE DEFAULT EMPHASIS (the user\'s explicit favorite: text "yellowed out" like a real marker): when a step points at something, use {"type":"highlighter","color":"yellow"} spanning the exact words/region FIRST. Underline for tiny targets. Circles are the LAST resort — they drift and land off-target. Never repeat the same shape over the same area in consecutive steps.',
   '- "moveTo" (optional): where the companion teacher walks while this step plays. Use the grid: {"grid":"E4"} (a cell from the burned-in coordinate grid). Raw {"x":0.5,"y":0.62} also works.',
   '- "viz" (optional): a structured diagram on the companion layer, one of three types:',

@@ -12,7 +12,7 @@
 
   const state = {
     host: null, shadow: null, list: null, input: null, sendBtn: null,
-    form: null, isOpen: false, typingEl: null
+    form: null, isOpen: false, typingEl: null, pendingRect: null
   };
 
   function el(tag, className) {
@@ -27,10 +27,12 @@
     // slide-in/out is a translateX transition on the host itself.
     state.host = el('div');
     state.host.id = 'chalk-chat-root';
+    // Panel BESIDE the tutor (user: "add the dialog box yk beside the
+    // tutor"), positioned on open; slides away when closed.
     state.host.style.cssText =
       'position:fixed;top:0;right:0;height:100%;width:320px;' +
       'max-width:calc(100vw - 24px);z-index:2147483647;pointer-events:auto;' +
-      'transform:translateX(105%);transition:transform 260ms ease;';
+      'transform:translateX(105%);transition:transform 260ms ease, left 200ms ease, top 200ms ease;';
     state.shadow = state.host.attachShadow({ mode: 'open' });
 
     // Styles: fetched from the extension's web_accessible_resources, same
@@ -119,6 +121,24 @@
     if (!text) return;
     state.input.value = '';
     addMsg('user', text);
+    // A captured region is pending: this ask teaches THAT region — the
+    // clarify lesson (the full animation) starts now (user: "when you ask
+    // for it to visualize or teach me the animation of everything starts").
+    if (state.pendingRect) {
+      const rect = state.pendingRect;
+      state.pendingRect = null;
+      state.input.placeholder = 'Ask about this slide…';
+      showTyping();
+      state.sendBtn.disabled = true;
+      try {
+        window.ChalkOverlay.clarify.submit(rect);
+        state.sendBtn.disabled = false;
+      } catch (err) {
+        state.sendBtn.disabled = false;
+        addMsg('error', String((err && err.message) || err || 'clarify failed'));
+      }
+      return;
+    }
     showTyping();
     state.sendBtn.disabled = true;
     window.ChalkOverlay.chat.send(text)
@@ -132,13 +152,78 @@
       });
   }
 
+  /* ---------- captured regions (double-click snip -> image card) ---------- */
+
+  function captureRegion(rect) {
+    build();
+    state.pendingRect = rect;
+    state.input.placeholder = 'Teach me this… (or ask anything)';
+    // the image card: thumbnail arrives via CAPTURE_REGION (SW crop)
+    const card = el('div', 'chalk-chat-msg capture');
+    const img = document.createElement('img');
+    img.className = 'chalk-chat-capture-img';
+    img.alt = 'captured region';
+    img.src = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="none" stroke="%23ffe89a" stroke-dasharray="6 4" stroke-width="2"/></svg>'
+    );
+    card.appendChild(img);
+    const label = el('div', 'chalk-chat-capture-label');
+    label.textContent = 'Region captured — ask me to teach it.';
+    card.appendChild(label);
+    removeTyping();
+    state.list.appendChild(card);
+    state.list.scrollTop = state.list.scrollHeight;
+    openPanel();
+    // fetch the real thumbnail
+    try {
+      chrome.runtime.sendMessage({
+        type: 'CAPTURE_REGION', rect: rect,
+        dpr: window.devicePixelRatio || 1,
+        vw: window.innerWidth || 0, vh: window.innerHeight || 0
+      }).then((reply) => {
+        if (reply && reply.ok && reply.imageBase64) {
+          img.src = 'data:' + (reply.mimeType || 'image/jpeg') + ';base64,' + reply.imageBase64;
+        }
+      }).catch(() => { /* placeholder stays */ });
+    } catch (_e) { /* placeholder stays */ }
+  }
+
   /* ---------- open / close ---------- */
 
   function openPanel() {
     build();
     state.isOpen = true;
+    positionBesideTutor();
     state.host.style.transform = 'translateX(0)';
     try { state.input.focus(); } catch (_e) {}
+  }
+
+  // Anchor the panel next to the teacher: to his right when he is on the
+  // left half of the screen, to his left otherwise; vertically near him,
+  // clamped into the viewport.
+  function positionBesideTutor() {
+    try {
+      const comp = document.getElementById('chalk-companion-root');
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 720;
+      const W = Math.min(320, vw - 24);
+      state.host.style.width = W + 'px';
+      state.host.style.height = '';
+      state.host.style.maxHeight = Math.round(vh * 0.62) + 'px';
+      let x = 16, y = 16;
+      if (comp) {
+        const r = comp.getBoundingClientRect();
+        const onLeft = (r.left + r.width / 2) < vw / 2;
+        x = onLeft ? Math.min(vw - W - 8, r.right + 12) : Math.max(8, r.left - W - 12);
+        y = Math.max(8, Math.min(vh * 0.62 - 40, r.top - 40));
+      } else {
+        x = vw - W - 16;
+        y = Math.round(vh * 0.2);
+      }
+      state.host.style.left = Math.round(x) + 'px';
+      state.host.style.top = Math.round(y) + 'px';
+      state.host.style.right = 'auto';
+    } catch (_e) { /* keep last position */ }
   }
 
   function closePanel() {
@@ -152,6 +237,7 @@
     toggle() { if (state.isOpen) closePanel(); else openPanel(); },
     open: openPanel,
     close: closePanel,
+    captureRegion: captureRegion,
     isOpen() { return !!state.isOpen; }
   };
 

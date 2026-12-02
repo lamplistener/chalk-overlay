@@ -247,6 +247,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         case 'CHAT_SEND':
           sendResponse(await handleChat(message));
           break;
+        case 'CAPTURE_REGION':
+          sendResponse(await handleCaptureRegion(message));
+          break;
         case 'CLARIFY_START':
           sendResponse(await handleClarify(message));
           break;
@@ -297,6 +300,35 @@ async function handleChat(message) {
   try {
     const result = await chatShort({ apiKey: cfg.apiKey, baseUrl: cfg.baseUrl, model: cfg.model, messages: [...(message.history || []), { role: 'user', content: String(message.text || '') }] }); // history is PRIOR turns — append the current question
     return { ok: true, text: result.text };
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err) };
+  }
+}
+
+// The chat's "copy-paste the image" flow: crop the captured viewport to the
+// snipped region and return the thumbnail. No LLM — this is fast.
+async function handleCaptureRegion(message) {
+  try {
+    const dataUrl = await chrome.tabs.captureVisibleTab(null, { format: 'jpeg', quality: 85 });
+    const vw = Number(message && message.vw) || 1280;
+    const vh = Number(message && message.vh) || 720;
+    const rect = message && message.rect;
+    if (!rect || !rect.w || !rect.h) return { ok: false, error: 'bad rect' };
+    const bitmap = await createImageBitmap(await (await fetch(dataUrl)).blob());
+    // the capture is in device pixels; the rect is CSS px
+    const sx = bitmap.width / vw, sy = bitmap.height / vh;
+    const px = Math.max(0, Math.round(rect.x * sx));
+    const py = Math.max(0, Math.round(rect.y * sy));
+    const pw = Math.min(bitmap.width - px, Math.max(8, Math.round(rect.w * sx)));
+    const ph = Math.min(bitmap.height - py, Math.max(8, Math.round(rect.h * sy)));
+    const canvas = new OffscreenCanvas(pw, ph);
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(bitmap, px, py, pw, ph, 0, 0, pw, ph);
+    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 });
+    const buf = new Uint8Array(await blob.arrayBuffer());
+    let binary = '';
+    for (let i = 0; i < buf.length; i += 8192) binary += String.fromCharCode.apply(null, buf.subarray(i, i + 8192));
+    return { ok: true, imageBase64: btoa(binary), mimeType: 'image/jpeg' };
   } catch (err) {
     return { ok: false, error: String((err && err.message) || err) };
   }

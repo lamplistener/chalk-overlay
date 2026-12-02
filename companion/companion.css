@@ -295,3 +295,11 @@
 .chalk-c-bubble.corner-tr.show { transform: none; }
 .chalk-c-bubble.corner-br { position: fixed; right: 16px; left: auto; bottom: 16px; top: auto; transform: none; max-width: min(380px, calc(100vw - 32px)); }
 .chalk-c-bubble.corner-br.show { transform: none; }
+
+/* Captured-region card (double-click -> image in the chat) */
+.chalk-chat-msg.capture { display: flex; flex-direction: column; gap: 6px; }
+.chalk-chat-capture-img { max-width: 100%; border-radius: 8px; border: 1px dashed rgba(255,232,154,0.5); display: block; }
+.chalk-chat-capture-label { font-size: 12px; color: #9aa79e; }
+/* The panel floats beside the tutor now — the host carries position; the
+   inner panel fills it. */
+.chalk-chat { height: 100%; min-height: 200px; }
